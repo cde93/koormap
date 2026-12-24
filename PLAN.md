@@ -304,3 +304,11 @@ voorheen verdwenen ze dan uit beeld en uit het afspelen.
 - Importeren overschrijft nooit: een gewijzigd bestand met dezelfde naam komt er als nieuw stuk bij (alleen een exact gelijk bestand wordt overgeslagen).
 - Menu van een stuk → "Vervangen door nieuwe versie…": het gekozen bestand komt op de plek van het oude. Id, titel, aantekeningen, concerten, werk en instellingen blijven. Bij een ander aantal maten waarschuwt de app (aantekeningen staan per maatnummer). Alleen hetzelfde soort (notatie blijft notatie, PDF blijft PDF).
 - Menu van een werk → "Hele bundel verwijderen": alle delen met hun aantekeningen in één keer weg.
+
+## Volgend deel van een werk klaarzetten
+
+- Op de laatste twee pagina's van een deel zet de app het volgende deel van hetzelfde werk onzichtbaar klaar (volledig scherm met eigen zetmachine-worker). Doorbladeren wisselt dan zonder laden.
+- Elk open stuk heeft een eigen worker; vrije workers (hooguit twee) blijven klaarstaan.
+- Alleen vooruit en alleen binnen een werk. Terugbladeren naar het vorige deel, wisselen via de lijst en losse stukken in een concert laden zoals voorheen.
+- Het klaargezette deel telt pas als "geopend" (en onthoudt pas zijn plek) zodra het in beeld komt. Bij terug naar de bibliotheek, een ander stuk of gewijzigde gegevens na synchronisatie wordt het weggegooid.
+- Zonder worker (terugval op de hoofdthread) wordt er niets klaargezet.

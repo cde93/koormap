@@ -146,8 +146,15 @@ function shortLabel(label) {
   return (first.charAt(0).toUpperCase() + digits).slice(0, 3);
 }
 
-export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSwitch }) {
+// background: het scherm wordt onzichtbaar klaargezet (volgend deel van een werk) en doet
+//   pas mee na activate(). onPrepare(id, concertId): dit scherm is bijna aan het eind van
+//   een deel; de app mag het volgende deel alvast klaarzetten.
+export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSwitch, onPrepare, background }) {
   let destroyed = false;
+  let active = !background; // false: klaargezet op de achtergrond, nog niet in beeld
+  let failed = false;       // klaarzetten mislukt: de app opent het stuk dan gewoon
+  let askedPrepare = '';
+  let activatedAt = 0;      // toetsaanslagen van voor het in beeld komen gelden niet voor dit scherm
   let engine = null;
   let isPdf = false;
   let highlight = null;
@@ -466,6 +473,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   function onProgress(ev) {
     updateBgNote(ev);
     updatePager();
+    maybePrepare();
   }
 
   function updateZoomLabel() {
@@ -607,7 +615,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       }
     } catch (e) { console.error(e); }
   }
-  window.__koorbladPenClick = onPenClick;
+  if (active) window.__koorbladPenClick = onPenClick;
 
   // Afspeelbalk tonen of sluiten. De speler zelf komt pas bij de eerste keer in het geheugen.
   const canOrient = !!(window.KoorbladBridge && window.KoorbladBridge.setOrientation);
@@ -1147,11 +1155,25 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     concertBar.hidden = settings.concertBar === false;
     el.classList.toggle('has-concertbar', !concertBar.hidden);
     updatePager();
+    maybePrepare();
   }
 
   // Voorbij het eind (of begin) van een deel bladeren: door naar het volgende (vorige) deel
   // van hetzelfde werk. → true als er gewisseld wordt.
   function hasPart(dir) { return !!concert && concert.sameWork(concert.pos + dir); }
+  // Bijna aan het eind van een deel (laatste twee pagina's): de app het volgende deel alvast
+  // laten klaarzetten, zodat doorbladeren zonder wachten gaat.
+  function maybePrepare() {
+    if (!active || !ready || destroyed || typeof onPrepare !== 'function' || !engine) return;
+    if (!hasPart(1) || isPartial()) return;
+    if (!isPdf && engine.threaded === false) return; // zonder worker kan er geen tweede stuk naast
+    if (engine.pageCount - engine.page > 1) return;
+    const next = concert.items[concert.pos + 1];
+    if (!next || next.id === askedPrepare) return;
+    askedPrepare = next.id;
+    try { onPrepare(next.id, concert.id); } catch (e) { console.error('[score-view] klaarzetten', e); }
+  }
+
   function otherPart(dir) {
     if (!hasPart(dir)) return false;
     openOther(concert.items[concert.pos + dir].id, dir > 0 ? 'begin' : 'end');
@@ -1661,7 +1683,9 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   main.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function onKey(e) {
-    if (!ready || destroyed) return;
+    if (!ready || destroyed || !active) return;
+    // De toets waarmee naar dit (klaargezette) deel gebladerd werd, bladert hier niet nog eens.
+    if (activatedAt && e.timeStamp && e.timeStamp <= activatedAt) return;
     if (partsDlg) {
       // venster open: alleen Escape (annuleren); de rest is voor de knoppen in het venster
       if (e.key === 'Escape') {
@@ -1760,6 +1784,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       updateScrollable();
     }
     updatePager();
+    maybePrepare();
     if (trackPos) {
       clearTimeout(posTimer);
       posTimer = setTimeout(savePos, 800);
@@ -1794,6 +1819,18 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       throw err;
     }
     return mod.createPdfEngine(stage);
+  }
+
+  // "Laatst geopend" bijwerken (en de titel uit de verse meta overnemen).
+  function touchMeta() {
+    storage.updateMeta(scoreId, concertId ? { lastOpenedAt: Date.now(), lastConcert: concertId } : { lastOpenedAt: Date.now() })
+      .then((m) => {
+        if (!destroyed && m) {
+          titleEl.textContent = m.title || '';
+          titleEl.title = [m.title, m.composer].filter(Boolean).join(' — ');
+        }
+      })
+      .catch((e) => console.error('[score-view] updateMeta mislukt', e));
   }
 
   showLoading('Partituur laden…');
@@ -1846,14 +1883,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       updateZoomLabel();
 
       setupConcert();
-      storage.updateMeta(scoreId, concertId ? { lastOpenedAt: Date.now(), lastConcert: concertId } : { lastOpenedAt: Date.now() })
-        .then((m) => {
-          if (!destroyed && m) {
-            titleEl.textContent = m.title || '';
-            titleEl.title = [m.title, m.composer].filter(Boolean).join(' — ');
-          }
-        })
-        .catch((e) => console.error('[score-view] updateMeta mislukt', e));
+      if (active) touchMeta(); // een klaargezet stuk telt pas als geopend bij activate()
 
       if (!data || (isPdf ? !(data.length || data.byteLength) : !String(data).trim())) {
         throw new Error('Het bestand is leeg of niet gevonden.');
@@ -1887,6 +1917,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         engine = await createEngine(stage);
       }
       if (destroyed) { try { engine.destroy(); } catch (e) { /* negeren */ } return; }
+      if (!active && !isPdf && engine.threaded === false) throw new Error('Klaarzetten kan niet zonder worker.');
       lastSize = availableSize();
       callEngine(() => engine.setLayout({ width: lastSize.w, height: lastSize.h, zoom, condense: settings.hideEmptyStaves !== false }));
 
@@ -1979,12 +2010,14 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         callEngine(() => engine.showPage(1));
       }
       if (destroyed) return;
-      trackPos = true;
+      trackPos = active;
       updatePager();
       updatePartBtn();
       updateMarkbar();
+      maybePrepare();
     } catch (e) {
       if (destroyed) return;
+      if (!active) { failed = true; console.warn('[score-view] klaarzetten mislukt', e); return; }
       if (e && e.pdfMissing) showError(e, 'PDF kan nog niet worden weergegeven', 'Deze versie van Koormap kan PDF-bestanden nog niet tonen.');
       else showError(e);
     }
@@ -1994,6 +2027,27 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     scoreId,
     /** Slaat openstaande aantekeningen op; de belofte is klaar als ze op schijf staan. */
     flush() { return destroyed ? saving : flush(); },
+    /**
+     * Een klaargezet scherm in beeld brengen. → false als het niet bruikbaar is (de app
+     * opent het stuk dan op de gewone manier).
+     */
+    activate() {
+      if (destroyed || failed) return false;
+      if (!isPdf && engine && engine.threaded === false) return false;
+      if (active) return true;
+      active = true;
+      activatedAt = performance.now();
+      window.__koorbladPenClick = onPenClick;
+      touchMeta();
+      // Het thema kan intussen gewisseld zijn.
+      storage.getSettings().then((s) => { if (!destroyed && s && s.theme !== theme) applyTheme(s.theme); }).catch(() => {});
+      if (ready) {
+        trackPos = true;
+        updatePager();
+        maybePrepare();
+      }
+      return true;
+    },
     unmount() {
       if (destroyed) return;
       savePos();

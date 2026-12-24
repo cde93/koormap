@@ -151,20 +151,32 @@ function getToolkit() {
   return toolkitPromise;
 }
 
-// ---- de worker (één voor de hele app) --------------------------------------
+// ---- workers ----------------------------------------------------------------
+// Elk open stuk heeft zijn eigen worker (een worker houdt één stuk vast): het zichtbare
+// stuk en eventueel een volgend deel dat alvast is klaargezet. Vrije workers wachten in
+// `idleWorkers` op het volgende stuk.
 
-let workerState = null; // { w, dead, error, pending: Map, ready }
+const idleWorkers = [];
+const MAX_IDLE_WORKERS = 2;
+let workerBroken = null; // fout waardoor workers niet (meer) werken: verder op de hoofdthread
 let msgId = 0;
 let srcCounter = 0;
 
-function workerAlive() {
-  return !!(workerState && !workerState.dead);
+function workerAlive(st) {
+  return !!(st && !st.dead);
+}
+
+function dropIdle(st) {
+  const i = idleWorkers.indexOf(st);
+  if (i >= 0) idleWorkers.splice(i, 1);
 }
 
 function workerFailed(st, err) {
   if (st.dead) return;
   st.dead = true;
   st.error = err;
+  workerBroken = err || new Error('Verovio-worker niet beschikbaar');
+  dropIdle(st);
   console.warn('[engine] Verovio-worker niet beschikbaar; Verovio draait verder op de hoofdthread.', err);
   try { if (st.w) st.w.terminate(); } catch (e) { /* negeren */ }
   const pend = Array.from(st.pending.values());
@@ -199,9 +211,8 @@ function onWorkerMessage(st, m) {
   }
 }
 
-// Stuurt een opdracht; → Promise met het laatste antwoord ({ type, data }).
-function callWorker(cmd, payload, onProgress) {
-  const st = workerState;
+// Stuurt een opdracht naar worker `st`; → Promise met het laatste antwoord ({ type, data }).
+function callWorker(st, cmd, payload, onProgress) {
   if (!st || st.dead) {
     const e = new Error('Verovio-worker niet beschikbaar');
     e.workerDied = true;
@@ -219,24 +230,24 @@ function callWorker(cmd, payload, onProgress) {
   });
 }
 
-function startWorker() {
-  if (workerState) {
-    return workerState.dead
-      ? Promise.reject(workerState.error || new Error('Verovio-worker niet beschikbaar'))
-      : workerState.ready;
-  }
+// Start een nieuwe worker; st.ready is klaar zodra Verovio erin geladen is.
+function newWorker() {
   const st = { w: null, dead: false, error: null, pending: new Map(), ready: null };
-  workerState = st;
+  const fail = (e) => {
+    st.dead = true;
+    st.error = e;
+    st.ready = Promise.reject(e);
+    st.ready.catch(() => {});
+    return st;
+  };
+  if (workerBroken) return fail(workerBroken);
   try {
     if (typeof Worker !== 'function') throw new Error('Web Workers worden niet ondersteund.');
     st.w = new Worker(new URL('./verovio-worker.js', import.meta.url));
   } catch (e) {
-    st.dead = true;
-    st.error = e;
+    workerBroken = e;
     console.warn('[engine] Verovio-worker kan niet starten; terugval op de hoofdthread.', e);
-    st.ready = Promise.reject(e);
-    st.ready.catch(() => {});
-    return st.ready;
+    return fail(e);
   }
   st.w.onmessage = (e) => onWorkerMessage(st, e.data);
   st.w.onerror = (e) => {
@@ -246,23 +257,29 @@ function startWorker() {
   st.w.onmessageerror = () => workerFailed(st, new Error('Verovio-worker: bericht niet te lezen'));
   st.ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Verovio-worker start niet op (time-out).')), WORKER_INIT_TIMEOUT);
-    callWorker('init', {}).then(
+    callWorker(st, 'init', {}).then(
       () => { clearTimeout(timer); resolve(true); },
       (err) => { clearTimeout(timer); reject(err); },
     );
   });
   st.ready.catch((err) => workerFailed(st, err));
-  return st.ready;
+  return st;
 }
 
-// Een lopende loadData in de worker is niet te onderbreken. Wordt een stuk verlaten terwijl
-// de worker er nog mee bezig is, dan liever een verse worker (opnieuw compileren duurt
-// korter dan wachten op een groot stuk).
-function recycleWorker() {
-  const st = workerState;
+// Een vrije worker (of een nieuwe) voor een stuk.
+function acquireWorker() {
+  while (idleWorkers.length) {
+    const st = idleWorkers.pop();
+    if (!st.dead) return st;
+  }
+  return newWorker();
+}
+
+// Stopt een worker zonder dat dit als storing telt (lopende opdrachten worden afgebroken).
+function killWorker(st) {
   if (!st || st.dead) return;
-  workerState = null;
   st.dead = true;
+  dropIdle(st);
   try { st.w.terminate(); } catch (e) { /* negeren */ }
   const pend = Array.from(st.pending.values());
   st.pending.clear();
@@ -271,12 +288,30 @@ function recycleWorker() {
     e.cancelled = true;
     try { p.reject(e); } catch (x) { /* negeren */ }
   }
-  startWorker().catch(() => {});
+}
+
+function warmWorker() {
+  if (workerBroken || idleWorkers.length) return;
+  const st = newWorker();
+  if (!st.dead) idleWorkers.push(st);
+}
+
+// Een stuk is gesloten. Een lopende loadData in de worker is niet te onderbreken: is de
+// worker nog bezig, dan liever een verse (opnieuw compileren duurt korter dan wachten op
+// een groot stuk). Anders blijft hij klaarstaan voor het volgende stuk.
+function releaseWorker(st, busy) {
+  if (!st || st.dead) return;
+  if (busy || idleWorkers.length >= MAX_IDLE_WORKERS) {
+    killWorker(st);
+    warmWorker();
+    return;
+  }
+  if (!idleWorkers.includes(st)) idleWorkers.push(st);
 }
 
 // Worker alvast opwarmen (wasm compileren) terwijl de bibliotheek zichtbaar is.
 try {
-  setTimeout(() => { startWorker().catch(() => {}); }, 1500);
+  setTimeout(warmWorker, 1500);
 } catch (e) { /* geen timers? dan bij createEngine */ }
 
 // ---- tekst- en DOM-hulpjes -------------------------------------------------
@@ -1223,6 +1258,8 @@ class Engine {
     stage.appendChild(this.pageEl);
   }
 
+  // true zolang dit stuk in een eigen worker gezet wordt (dan kan er een tweede stuk naast bestaan)
+  get threaded() { return this._mode === 'worker' && workerAlive(this._ws); }
   get pageCount() { return this._doc ? this._doc.pageCount : 0; }
   get page() { return this._page; }
   // false zolang alleen de voorvertoning er is
@@ -1480,7 +1517,7 @@ class Engine {
     if (this._mode === 'worker') {
       try {
         this._srcKey = ++srcCounter;
-        await callWorker('source', { xml, srcKey: this._srcKey });
+        await callWorker(this._ws, 'source', { xml, srcKey: this._srcKey });
         if (this._destroyed) return;
         try {
           await this._runJob({ reason: 'load', anchor: startAt, show: false });
@@ -1580,7 +1617,7 @@ class Engine {
         reject(err);
       };
 
-      callWorker('job', payload, (m) => {
+      callWorker(this._ws, 'job', payload, (m) => {
         if (stale()) return;
         if (m.type === 'pages') {
           // extra voorvertoningspagina's
@@ -2041,7 +2078,7 @@ class Engine {
       this._display(page, str);
       return Promise.resolve(true);
     }
-    return callWorker('render', { key: doc.key, page }).then((m) => {
+    return callWorker(this._ws, 'render', { key: doc.key, page }).then((m) => {
       if (this._destroyed || this._doc !== doc) return false;
       // een verouderd antwoord kan intussen via 'pages' in de cache staan
       let svg = m && m.data ? m.data.svg : null;
@@ -2086,7 +2123,7 @@ class Engine {
       const k = doc.key + ':' + p;
       if (this._inflight.has(k)) continue;
       this._inflight.add(k);
-      callWorker('render', { key: doc.key, page: p }).then((m) => {
+      callWorker(this._ws, 'render', { key: doc.key, page: p }).then((m) => {
         this._inflight.delete(k);
         const svg = m && m.data ? m.data.svg : null;
         if (svg != null && this._doc === doc && !this._destroyed) {
@@ -2196,7 +2233,7 @@ class Engine {
       const target = it ? this._intentPage(doc, it) : this._pageInDoc(doc, first);
       let svg = doc.svgs ? doc.svgs[target] : null;
       if (svg == null) {
-        const m = await callWorker('render', { key: doc.key, page: target });
+        const m = await callWorker(this._ws, 'render', { key: doc.key, page: target });
         if (this._destroyed || this._next !== next) return;
         svg = m && m.data ? m.data.svg : null;
         if (svg == null) return; // worker is al met iets nieuwers bezig
@@ -2462,7 +2499,7 @@ class Engine {
     }
     const seq = this._renderSeq;
     const page = this._page;
-    return callWorker('notes', { key: doc.key, page, edits: this._noteEdits }).then(
+    return callWorker(this._ws, 'notes', { key: doc.key, page, edits: this._noteEdits }).then(
       (m) => this._onNotesReply(m && m.data, seq),
       (err) => {
         if (this._destroyed) return false;
@@ -2527,7 +2564,7 @@ class Engine {
         return Promise.reject(e);
       }
     }
-    return callWorker('noteInfo', { key: doc.key, noteId: String(elementId) }).then((m) => {
+    return callWorker(this._ws, 'noteInfo', { key: doc.key, noteId: String(elementId) }).then((m) => {
       const d = m && m.data;
       if (!d || this._doc !== doc || d.key !== doc.key) return null;
       return d.info || null;
@@ -2543,7 +2580,7 @@ class Engine {
   getAudioData() {
     const doc = this._doc;
     if (!doc || this._destroyed || this._mode === 'main' || this.complete === false) return Promise.resolve(null);
-    return callWorker('audio', { key: doc.key }).then((m) => {
+    return callWorker(this._ws, 'audio', { key: doc.key }).then((m) => {
       const d = m && m.data;
       if (!d || !d.midi || this._doc !== doc || d.key !== doc.key) return null;
       const measures = [];
@@ -2576,7 +2613,7 @@ class Engine {
         return Promise.reject(e);
       }
     }
-    return callWorker('noteId', { key: doc.key, pos: p }).then((m) => {
+    return callWorker(this._ws, 'noteId', { key: doc.key, pos: p }).then((m) => {
       const d = m && m.data;
       if (!d || this._doc !== doc || d.key !== doc.key) return null;
       return d.noteId || null;
@@ -2600,10 +2637,12 @@ class Engine {
     if (this.pageEl && this.pageEl.parentNode) this.pageEl.parentNode.removeChild(this.pageEl);
     this.svg = null;
     // lopend werk in de worker voor dit stuk afbreken en de bron vrijgeven
-    if (this._mode === 'worker' && this._srcKey && workerAlive()) {
-      const busy = this._pendingFirst || (this._doc && this._doc.phase === 'preview') || !this._doc;
-      if (busy) recycleWorker();
-      else callWorker('cancel', { srcKey: this._srcKey, release: true }).catch(() => {});
+    const ws = this._ws; // blijft staan: late antwoorden gedragen zich als bij de gedeelde worker van vroeger
+    if (workerAlive(ws)) {
+      const loaded = this._mode === 'worker' && !!this._srcKey;
+      const busy = loaded && (this._pendingFirst || (this._doc && this._doc.phase === 'preview') || !this._doc);
+      if (loaded && !busy) callWorker(ws, 'cancel', { srcKey: this._srcKey, release: true }).catch(() => {});
+      releaseWorker(ws, !!busy);
     }
   }
 }
@@ -2663,12 +2702,17 @@ function staffLineRects(gs) {
 export async function createEngine(stage) {
   if (!stage) throw new Error('createEngine: geen stage-element');
   let mode = 'worker';
+  let ws = null;
   try {
-    await startWorker();
+    ws = acquireWorker();
+    await ws.ready;
   } catch (e) {
     mode = 'main';
+    ws = null;
   }
   let tk = null;
   if (mode === 'main') tk = await getToolkit();
-  return new Engine(stage, mode, tk);
+  const engine = new Engine(stage, mode, tk);
+  engine._ws = ws;
+  return engine;
 }

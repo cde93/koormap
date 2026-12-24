@@ -71,6 +71,7 @@ async function doSync(opts) {
     const before = openId ? await annText(openId) : '';
     const r = await driveSync.run(opts);
     if (!r || r.skipped) return;
+    if (r.changed) dropPrepared(); // het klaargezette deel kan verouderde aantekeningen hebben
     if (current !== view) { if (r.changed) scheduleSync(500); return; } // intussen ander scherm
     if (openId) {
       if (r.changed && (await annText(openId)) !== before) { wantReload = true; applyReload(); }
@@ -102,13 +103,68 @@ window.addEventListener('koorblad:saved', () => scheduleSync(4000));
 document.addEventListener('visibilitychange', () => { doSync(); });
 setInterval(() => { if (document.visibilityState === 'visible') doSync(); }, 45000);
 
-function clearView() {
+// Volgend deel van een werk, onzichtbaar klaargezet: { id, concertId, el, view } of null.
+let prepared = null;
+
+function dropPrepared() {
+  const p = prepared;
+  prepared = null;
+  if (!p) return;
+  try { if (p.view) p.view.unmount(); } catch (e) { console.error(e); }
+  p.el.remove();
+}
+
+// Gevraagd door het open stuk zodra het bijna aan het eind van een deel is.
+async function prepareScore(id, concertId) {
+  const cid = concertId || null;
+  if (prepared && prepared.id === id && prepared.concertId === cid) return;
+  dropPrepared();
+  const el = document.createElement('div');
+  el.className = 'view view-score view-prepared';
+  el.setAttribute('aria-hidden', 'true');
+  const p = prepared = { id, concertId: cid, el, view: null };
+  root.append(el);
+  try {
+    const mod = await import('./js/score-view.js');
+    if (prepared !== p) return;
+    p.view = mod.mountScoreView(el, { scoreId: id, concertId: cid, startAt: 'begin', background: true, onBack: goBack, onSwitch: switchScore, onPrepare: prepareScore });
+  } catch (e) {
+    console.error('[app] klaarzetten mislukt', e);
+    if (prepared === p) dropPrepared();
+  }
+}
+
+// Het klaargezette deel in beeld brengen; → false als dat niet kan.
+function usePrepared(id, concertId, startAt) {
+  const p = prepared;
+  if (!p || !p.view || p.id !== id || p.concertId !== (concertId || null) || startAt !== 'begin') return false;
+  prepared = null;
+  let ok = false;
+  try { ok = p.view.activate(); } catch (e) { console.error(e); }
+  if (!ok) {
+    try { p.view.unmount(); } catch (e) { console.error(e); }
+    p.el.remove();
+    return false;
+  }
+  clearView(p.el);
+  p.el.classList.remove('view-prepared');
+  p.el.removeAttribute('aria-hidden');
+  current = p.view;
+  return true;
+}
+
+function clearView(keep) {
   if (current) {
     if (current.flush) { try { pendingSave = Promise.resolve(current.flush()); } catch (e) { /* negeren */ } }
     try { current.unmount(); } catch (e) { console.error(e); }
     current = null;
   }
-  root.replaceChildren();
+  if (keep) {
+    for (const c of Array.from(root.children)) if (c !== keep) c.remove();
+  } else {
+    dropPrepared();
+    root.replaceChildren();
+  }
 }
 
 function showLibrary() {
@@ -128,7 +184,7 @@ async function showScore(id, concertId, startAt) {
   try {
     const mod = await import('./js/score-view.js');
     if (!el.isConnected) return; // intussen weggenavigeerd
-    current = mod.mountScoreView(el, { scoreId: id, concertId: concertId || null, startAt: startAt || '', onBack: goBack, onSwitch: switchScore });
+    current = mod.mountScoreView(el, { scoreId: id, concertId: concertId || null, startAt: startAt || '', onBack: goBack, onSwitch: switchScore, onPrepare: prepareScore });
   } catch (e) {
     console.error(e);
     el.innerHTML = '';
@@ -154,6 +210,7 @@ function openScore(id, concertId) {
 // startAt: 'begin' of 'end' bij doorbladeren naar een volgend of vorig deel van een werk.
 function switchScore(id, concertId, startAt) {
   history.replaceState({ view: 'score', id, concertId: concertId || null }, '');
+  if (usePrepared(id, concertId, startAt)) return;
   showScore(id, concertId, startAt);
 }
 
