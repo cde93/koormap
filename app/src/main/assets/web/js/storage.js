@@ -494,6 +494,74 @@ async function importEntries(entries) {
   return report;
 }
 
+// ---------- een stuk vervangen door een nieuwe versie ----------
+
+/**
+ * Leest één gekozen bestand als nieuwe versie van stuk `id`, maar schrijft nog niets.
+ * → null (niets gekozen) | { error } | { name, same, measures, oldMeasures, commit() }.
+ * commit() zet het bestand op de plek van het oude: id, titel, aantekeningen, concerten,
+ * werk en instellingen van het stuk blijven zoals ze zijn.
+ */
+async function prepareReplacement(id, entries) {
+  if (!entries || !entries.length) return null;
+  if (entries.length > 1) return { error: 'Kies één bestand.' };
+  const entry = entries[0];
+  const cur = (await readIndex()).find((x) => x.id === id);
+  if (!cur) return { error: 'Het stuk is niet gevonden.' };
+  try {
+    let isBackup = false;
+    try { isBackup = isBackupEntry(entry); } catch (e) { isBackup = false; }
+    if (isBackup) return { error: 'Dit is een backup, geen bladmuziek.' };
+    const pdf = isPdfName(entry.name) ||
+      (!/\.(mscz|mscx|musicxml|xml|mxl)$/i.test(entry.name || '') && !!entry.bytes && looksLikePdf(entry.bytes));
+    if (pdf !== (cur.kind === 'pdf')) {
+      return { error: cur.kind === 'pdf' ? 'Dit stuk is een PDF; kies weer een PDF.'
+        : 'Dit stuk is muzieknotatie; kies een MuseScore- of MusicXML-bestand.' };
+    }
+    let write;
+    const patch = { fileName: entry.name };
+    if (pdf) {
+      const bytes = entry.bytes instanceof Uint8Array ? entry.bytes : new Uint8Array(entry.bytes || []);
+      if (!bytes.length) throw new Error('Het bestand is leeg.');
+      if (!looksLikePdf(bytes)) throw new Error('Dit is geen geldig PDF-bestand.');
+      patch.hash = patch.srcHash = hashBytes(bytes);
+      write = () => fs.write(pdfPath(id), bytesToBase64(bytes));
+    } else {
+      let xml = await entryToXml(entry);
+      const meta = extractMeta(xml, entry.name);
+      if (meta.error) throw new Error(meta.error);
+      patch.hash = hashString(xml);
+      xml = xml.replace(/^(\s*<\?xml[^>]*?encoding\s*=\s*)(["'])[^"']*\2/i, '$1$2UTF-8$2');
+      patch.parts = meta.parts;
+      patch.measures = countMeasures(xml);
+      patch.srcHash = entry.bytes && entry.bytes.length ? hashBytes(entry.bytes) : '';
+      write = () => fs.write('scores/' + id + '.musicxml', xml);
+    }
+    return {
+      name: entry.name,
+      same: patch.hash === cur.hash,
+      measures: patch.measures || 0,
+      oldMeasures: cur.measures || 0,
+      commit: () => locked(async () => {
+        const index = await readIndex();
+        const m = index.find((x) => x.id === id);
+        if (!m) throw new Error('Het stuk is niet gevonden.');
+        await write();
+        Object.assign(m, patch);
+        if (!m.srcHash) delete m.srcHash;
+        if (!m.measures) delete m.measures;
+        await writeIndex(index);
+        return m;
+      }),
+    };
+  } catch (e) {
+    return { error: (e && e.message) || String(e) };
+  }
+}
+
+// Wacht op één gekozen bestand dat niet geïmporteerd maar aan `take` gegeven wordt (Android).
+let pickTaker = null;
+
 // ---------- deeltitels van eerder geïmporteerde stukken ----------
 
 // Stukken van vóór de deeltitels heten alleen naar het werk ("Magnificat"). Eenmalig per
@@ -570,6 +638,10 @@ if (BRIDGE && typeof window !== 'undefined') {
       for (const f of list) {
         try { entries.push({ name: String(f.name || ''), bytes: base64ToBytes(f.base64 || '') }); } catch (e) { /* overslaan */ }
       }
+      // Gekozen als nieuwe versie van een stuk (kort geleden gevraagd): niet importeren.
+      const taker = pickTaker;
+      pickTaker = null;
+      if (taker && Date.now() - taker.at < 10 * 60 * 1000) { taker.take(entries); return; }
       deliver(await importEntries(entries));
     })().catch((e) => {
       console.error(e);
@@ -707,6 +779,7 @@ export const storage = {
   },
 
   async importFiles() {
+    pickTaker = null;
     if (BRIDGE) {
       if (pickResolver) { const r = pickResolver; pickResolver = null; r([]); }
       return new Promise((resolve) => {
@@ -715,6 +788,37 @@ export const storage = {
       });
     }
     return pickInBrowser();
+  },
+
+  /**
+   * Laat één bestand kiezen als nieuwe versie van een stuk; schrijft pas bij commit().
+   * → null (niets gekozen) | { error } | { name, same, measures, oldMeasures, commit() }
+   */
+  pickReplacement(id) {
+    if (BRIDGE) {
+      if (pickResolver) { const r = pickResolver; pickResolver = null; r([]); }
+      return new Promise((resolve) => {
+        pickTaker = { at: Date.now(), take: (entries) => resolve(prepareReplacement(id, entries)) };
+        BRIDGE.pickFiles();
+      });
+    }
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.mscz,.mscx,.musicxml,.xml,.mxl,.pdf,application/pdf';
+      input.style.display = 'none';
+      document.body.append(input);
+      const done = (v) => { input.remove(); resolve(v); };
+      input.onchange = async () => {
+        const entries = [];
+        for (const f of Array.from(input.files || [])) {
+          entries.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+        }
+        done(await prepareReplacement(id, entries));
+      };
+      input.oncancel = () => done(null);
+      input.click();
+    });
   },
 
   async getScoreXml(id) {
@@ -748,14 +852,20 @@ export const storage = {
     });
   },
 
-  deleteScore(id) {
+  deleteScore(id) { return storage.deleteScores([id]); },
+
+  /** Verwijdert stukken met hun aantekeningen (bijv. alle delen van een werk) in één keer. */
+  deleteScores(ids) {
     return locked(async () => {
+      const gone = new Set(ids);
       const index = await readIndex();
-      await writeIndex(index.filter((x) => x.id !== id));
-      const m = index.find((x) => x.id === id);
-      if (!m || m.kind !== 'pdf') await fs.remove('scores/' + id + '.musicxml');
-      if (!m || m.kind === 'pdf') await fs.remove(pdfPath(id));
-      await fs.remove('annotations/' + id + '.json');
+      await writeIndex(index.filter((x) => !gone.has(x.id)));
+      for (const id of gone) {
+        const m = index.find((x) => x.id === id);
+        if (!m || m.kind !== 'pdf') await fs.remove('scores/' + id + '.musicxml');
+        if (!m || m.kind === 'pdf') await fs.remove(pdfPath(id));
+        await fs.remove('annotations/' + id + '.json');
+      }
     });
   },
 

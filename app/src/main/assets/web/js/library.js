@@ -674,6 +674,7 @@ export function mountLibrary(root, { onOpen }) {
           wm.has(m.id)
             ? h('button', { class: 'btn', onClick: () => close('unwork') }, 'Uit “' + wm.get(m.id).name + '” halen')
             : h('button', { class: 'btn', onClick: () => close('work') }, 'Bundelen in een werk'),
+          h('button', { class: 'btn', onClick: () => close('replace') }, 'Vervangen door nieuwe versie…'),
           h('button', { class: 'btn', onClick: () => close('delete') }, 'Stuk verwijderen'),
           h('button', { class: 'btn', onClick: () => close(null) }, 'Annuleren')));
     });
@@ -688,6 +689,8 @@ export function mountLibrary(root, { onOpen }) {
         const x = all.find((y) => y.id === c.id);
         if (x) x.items = x.items.filter((id) => id !== m.id);
       });
+    } else if (choice === 'replace') {
+      await replacePiece(m);
     } else if (choice === 'delete') {
       const ok = await confirmDialog({
         title: 'Verwijderen?',
@@ -699,6 +702,26 @@ export function mountLibrary(root, { onOpen }) {
         await refresh();
       }
     }
+  }
+
+  // Een nieuwe versie van het bestand op de plek van het oude zetten.
+  async function replacePiece(m) {
+    let r = null;
+    try { r = await storage.pickReplacement(m.id); } catch (e) { r = { error: (e && e.message) || String(e) }; }
+    if (!r) return;
+    if (r.error) { toast('Niet vervangen: ' + r.error); return; }
+    if (r.same) { toast('Dit is dezelfde versie als die er al staat.'); return; }
+    let text = '“' + (m.title || 'Naamloos') + '” krijgt de inhoud van ' + r.name +
+      '. Titel, aantekeningen, concerten en instellingen blijven; de oude versie verdwijnt.';
+    if (m.kind === 'pdf') text += ' Aantekeningen blijven op dezelfde bladzijde staan.';
+    else if (r.measures && r.oldMeasures && r.measures !== r.oldMeasures) {
+      text += ' Let op: de nieuwe versie heeft ' + r.measures + ' maten, de oude ' + r.oldMeasures +
+        '. Aantekeningen staan per maatnummer en kunnen daardoor verschuiven.';
+    }
+    const ok = await confirmDialog({ title: 'Vervangen door nieuwe versie?', text, confirm: 'Vervangen' });
+    if (!ok) return;
+    try { await r.commit(); toast('Vervangen door ' + r.name + '.'); } catch (e) { toast('Vervangen mislukt.'); }
+    await refresh();
   }
 
   // ----- werken (bundels) -----
@@ -746,6 +769,7 @@ export function mountLibrary(root, { onOpen }) {
           c ? h('button', { class: 'btn', onClick: () => close('remove') }, 'Uit dit concert halen') : null,
           h('button', { class: 'btn', onClick: () => close('rename') }, 'Naam wijzigen'),
           h('button', { class: 'btn', onClick: () => close('split') }, 'Bundel opheffen'),
+          h('button', { class: 'btn', onClick: () => close('delete') }, 'Hele bundel verwijderen'),
           h('button', { class: 'btn', onClick: () => close(null) }, 'Annuleren')].filter(Boolean))]);
     });
     if (choice === 'parts') {
@@ -776,6 +800,17 @@ export function mountLibrary(root, { onOpen }) {
         confirm: 'Opheffen',
       });
       if (ok) await changeWorks((all) => { const i = all.findIndex((y) => y.id === w.id); if (i >= 0) all.splice(i, 1); });
+    } else if (choice === 'delete') {
+      const n = w.items.length;
+      const ok = await confirmDialog({
+        title: 'Hele bundel verwijderen?',
+        text: '“' + w.name + '” met ' + (n === 1 ? 'het ene deel' : 'alle ' + n + ' delen') + ' en alle aantekeningen erbij wordt verwijderd. Dit kan niet ongedaan gemaakt worden.',
+        confirm: n === 1 ? 'Verwijderen' : n + ' delen verwijderen', danger: true,
+      });
+      if (ok) {
+        try { await storage.deleteScores(w.items.slice()); } catch (e) { toast('Verwijderen mislukt.'); }
+        await refresh();
+      }
     }
   }
 
