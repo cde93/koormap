@@ -160,7 +160,9 @@ function clearView(keep) {
     current = null;
   }
   if (keep) {
-    for (const c of Array.from(root.children)) if (c !== keep) c.remove();
+    // Het deel dat in beeld komt kan zelf alweer het deel erna hebben laten klaarzetten
+    // (bij een deel van één of twee pagina's): dat blijft staan.
+    for (const c of Array.from(root.children)) if (c !== keep && !(prepared && c === prepared.el)) c.remove();
   } else {
     dropPrepared();
     root.replaceChildren();
