@@ -1,0 +1,1160 @@
+/* score.css — partituurscherm [A] */
+
+/* Noot wijzigen (note-edit.js); index.html laadt alleen de vaste stijlbladen. */
+@import url("note-edit.css");
+
+.score-view {
+  --sv-bg: #e9e9e9;
+  --sv-page: #ffffff;
+  --sv-ink: #111111;
+  --sv-bar: #f7f7f7;
+  --sv-bar-ink: #1d1d1d;
+  --sv-bar-border: #d0d0d0;
+  --sv-btn: #ffffff;
+  --sv-btn-active: #1565c0;
+  --sv-btn-active-ink: #ffffff;
+  --sv-accent: #1565c0;
+  --sv-dim: 0.58; /* dekking van de andere partijen bij "mijn partij" */
+  --sv-mark-opacity: 0.45;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--sv-bg);
+  color: var(--sv-bar-ink);
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.score-view[data-theme="sepia"] {
+  --sv-bg: #e6dcc4;
+  --sv-page: #f4ecd8;
+  --sv-ink: #3a2e1f;
+  --sv-bar: #efe5cd;
+  --sv-bar-ink: #3a2e1f;
+  --sv-bar-border: #cdbf9e;
+  --sv-btn: #f8f1e0;
+  --sv-btn-active: #8a5a1c;
+  --sv-accent: #8a5a1c;
+  --sv-dim: 0.58;
+}
+
+.score-view[data-theme="donker"] {
+  --sv-bg: #0d0d0d;
+  --sv-page: #161616;
+  --sv-ink: #000000; /* wordt door de filter omgekeerd naar lichtgrijs */
+  --sv-bar: #1f1f1f;
+  --sv-bar-ink: #e8e8e8;
+  --sv-bar-border: #333333;
+  --sv-btn: #2a2a2a;
+  --sv-btn-active: #64b5f6;
+  --sv-btn-active-ink: #0d0d0d;
+  --sv-accent: #64b5f6;
+  --sv-dim: 0.6;
+  --sv-mark-opacity: 0.35;
+}
+
+.score-view [hidden] {
+  display: none !important;
+}
+
+/* ---- werkbalk ---------------------------------------------------------- */
+
+/* Eén regel van ca. 48 px: knoppen van 44×44 met 2 px marge boven en onder. */
+/* De balk ligt als overlay over de partituur: tonen/verbergen verandert de
+   grootte van het partituurvlak niet, dus er wordt niet opnieuw gezet. */
+.sv-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  background: var(--sv-bar);
+  border-bottom: 1px solid var(--sv-bar-border);
+  padding: 2px 4px;
+  padding-top: max(2px, env(safe-area-inset-top));
+  z-index: 20;
+}
+
+.score-view.toolbar-hidden .sv-toolbar {
+  display: none;
+}
+
+.sv-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.sv-markbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 4px 0 2px;
+  border-top: 1px solid var(--sv-bar-border);
+}
+
+.sv-title {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sv-group {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.sv-sep {
+  flex: none;
+  width: 1px;
+  height: 28px;
+  margin: 0 3px;
+  background: currentColor;
+  opacity: 0.2;
+}
+
+.sv-pagelabel,
+.sv-zoomlabel {
+  min-width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+/* Brede schermen tonen zoom en thema in de werkbalk, smalle schermen in het menu "meer". */
+.sv-row > .sv-narrow {
+  display: none;
+}
+
+/* (grens 999 px: sinds de knop "Noot wijzigen" past de brede werkbalk pas vanaf 1000 px) */
+@media (max-width: 999px) {
+  .sv-row > .sv-wide {
+    display: none !important;
+  }
+  .sv-row > .sv-narrow {
+    display: inline-flex;
+  }
+}
+
+.ink-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+/* Kleur en dikte van pen/markeerstift: zwevende uitklapper onder de werkbalk (verandert
+   de hoogte van het paginagebied niet, dus geen herindeling bij het kiezen van de pen). */
+.sv-inkopts {
+  position: absolute;
+  top: 100%;
+  right: 6px;
+  margin-top: 4px;
+  padding: 2px 4px;
+  background: var(--sv-bar);
+  color: var(--sv-bar-ink);
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  z-index: 25;
+}
+
+.sv-inkopts .ink-bar {
+  flex-wrap: nowrap;
+}
+
+.sv-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 8px;
+  background: var(--sv-btn);
+  color: var(--sv-bar-ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sv-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sv-btn.is-active,
+.sv-btn.sv-primary {
+  background: var(--sv-btn-active);
+  border-color: var(--sv-btn-active);
+  color: var(--sv-btn-active-ink);
+}
+
+/* Icoonknoppen: geen rand, 44×44. */
+.sv-icon {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 22px;
+}
+
+.sv-btn svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  pointer-events: none;
+}
+
+.sv-icon:not(:disabled):hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.sv-icon.is-active,
+.sv-icon.is-active:hover {
+  background: var(--sv-btn-active);
+  border-color: var(--sv-btn-active);
+  color: var(--sv-btn-active-ink);
+}
+
+.sv-btn:focus-visible,
+.sv-pagebtn:focus-visible {
+  outline: 2px solid var(--sv-accent);
+  outline-offset: 1px;
+}
+
+/* Korte naam van mijn partij op de partijknop ("A", "T2"). */
+.sv-badge {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  min-width: 14px;
+  padding: 1px 3px;
+  border-radius: 7px;
+  background: var(--sv-accent);
+  color: var(--sv-btn-active-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.sv-part.is-active .sv-badge {
+  background: var(--sv-btn-active-ink);
+  color: var(--sv-btn-active);
+}
+
+/* Er zijn partijen verborgen: klein oranje bolletje linksboven. */
+.sv-part.has-hidden::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e65100;
+  box-shadow: 0 0 0 1.5px var(--sv-bar);
+}
+
+/* Pengereedschap in de werkbalk: actieve toestand zoals de andere knoppen. */
+.sv-toolbar .ink-btn.ink-tool.is-active,
+.sv-toolbar .ink-btn.ink-tool[aria-pressed="true"] {
+  background: var(--sv-btn-active);
+  color: var(--sv-btn-active-ink);
+  box-shadow: none;
+}
+
+.sv-toolbar .ink-bar,
+.sv-toolbar .ink-group {
+  gap: 0;
+  flex-wrap: nowrap;
+}
+
+.sv-toolbar .ink-tools .ink-sep {
+  margin: 0 3px;
+}
+
+.sv-hint {
+  flex: 1 1 200px;
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.sv-swatch {
+  padding: 0;
+  background: var(--swatch);
+  border: 2px solid rgba(0, 0, 0, 0.25);
+}
+
+.sv-swatch.is-active {
+  background: var(--swatch);
+  border: 3px solid var(--sv-bar-ink);
+}
+
+.sv-expand {
+  position: absolute;
+  top: max(4px, env(safe-area-inset-top));
+  right: 4px;
+  z-index: 30;
+  display: none;
+  opacity: 0.55;
+  background: var(--sv-bar);
+}
+
+.score-view.toolbar-hidden .sv-expand {
+  display: inline-flex;
+}
+
+.sv-expand:hover,
+.sv-expand:focus-visible {
+  opacity: 1;
+}
+
+/* ---- partijmenu -------------------------------------------------------- */
+
+.sv-popover {
+  position: absolute;
+  z-index: 40;
+  min-width: 220px;
+  max-width: calc(100% - 16px);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--sv-bar);
+  color: var(--sv-bar-ink);
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+.sv-pop-title {
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.sv-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sv-pop-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sv-pop-item:not(:disabled):hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.sv-pop-item.is-active,
+.sv-pop-item.is-active:hover {
+  background: var(--sv-btn-active);
+  color: var(--sv-btn-active-ink);
+}
+
+/* Vinkjes (tonen/verbergen, dimmen): geen gekleurde achtergrond, wel een vakje. */
+.sv-pop-item.sv-pop-check.is-active {
+  background: transparent;
+  color: inherit;
+}
+
+.sv-pop-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-checkbox {
+  flex: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+  opacity: 0.55;
+}
+
+.sv-checkbox.is-on {
+  opacity: 1;
+  background: var(--sv-btn-active);
+  border-color: var(--sv-btn-active);
+  color: var(--sv-btn-active-ink);
+}
+
+.sv-checkbox svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.6;
+}
+
+.sv-pop-icon {
+  flex: none;
+  display: inline-flex;
+}
+
+.sv-pop-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.sv-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.sv-pop-btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.sv-pop-zoom {
+  justify-content: center;
+}
+
+.sv-pop-zoom .sv-icon {
+  border-color: var(--sv-bar-border);
+  background: var(--sv-btn);
+}
+
+.sv-pop-zoom .sv-zoomlabel {
+  min-width: 56px;
+}
+
+.sv-popover hr {
+  border: 0;
+  border-top: 1px solid var(--sv-bar-border);
+  margin: 4px 0;
+}
+
+/* ---- pagina ------------------------------------------------------------ */
+
+.sv-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px;
+  padding-bottom: max(4px, env(safe-area-inset-bottom));
+  touch-action: none;
+}
+
+.score-stage {
+  position: relative;
+  flex: none;
+  background: var(--sv-page);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+
+/* Geen z-index: stapeling volgt de DOM-volgorde (hl-layer, score-page, daarna het
+   ink-canvas van ink.js), zodat het canvas altijd bovenop ligt. */
+.score-page {
+  position: relative;
+  line-height: 0;
+}
+
+.score-page svg,
+.score-page svg svg {
+  display: block;
+  color: var(--sv-ink);
+  overflow: visible;
+}
+
+.score-view[data-theme="donker"] .score-page > svg {
+  filter: invert(0.9);
+}
+
+.score-page .kb-dim {
+  opacity: var(--sv-dim);
+}
+
+.sv-bump {
+  animation: sv-bump 0.25s ease;
+}
+
+@keyframes sv-bump {
+  0%, 100% { transform: translateX(0); }
+  30% { transform: translateX(-6px); }
+  60% { transform: translateX(6px); }
+}
+
+/* ---- markeringen (achter de SVG) --------------------------------------- */
+
+.hl-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hl-mark {
+  position: absolute;
+  border-radius: 4px;
+  opacity: var(--sv-mark-opacity);
+}
+
+.hl-preview {
+  opacity: calc(var(--sv-mark-opacity) * 0.75);
+  outline: 2px dashed var(--sv-accent);
+  outline-offset: -2px;
+}
+
+.hl-remove {
+  opacity: 1;
+  background: transparent;
+  outline: 2px dashed #d32f2f;
+  outline-offset: -2px;
+}
+
+.hl-mypart {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--sv-accent);
+  opacity: 0.85;
+}
+
+.score-view.is-marking .sv-main {
+  cursor: crosshair;
+}
+
+/* ---- laden / fout ------------------------------------------------------ */
+
+.sv-status {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--sv-bg);
+  color: var(--sv-bar-ink);
+  padding: 24px;
+  text-align: center;
+}
+
+.sv-status-text {
+  font-size: 17px;
+}
+
+.sv-spinner {
+  width: 44px;
+  height: 44px;
+  border: 4px solid var(--sv-bar-border);
+  border-top-color: var(--sv-accent);
+  border-radius: 50%;
+  animation: sv-spin 0.9s linear infinite;
+}
+
+@keyframes sv-spin {
+  to { transform: rotate(360deg); }
+}
+
+.sv-error {
+  max-width: 34em;
+}
+
+.sv-error h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.sv-error p {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.sv-error-detail {
+  font-family: ui-monospace, monospace;
+  font-size: 13px !important;
+  opacity: 0.75;
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ---- paginaknop / ga naar maat ----------------------------------------- */
+
+.sv-pagebtn {
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-decoration: underline dotted rgba(127, 127, 127, 0.6);
+  text-underline-offset: 4px;
+}
+
+.sv-pagebtn:hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.sv-goto-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.sv-goto-input {
+  box-sizing: border-box;
+  width: 6.5em;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 8px;
+  background: var(--sv-btn);
+  color: var(--sv-bar-ink);
+  font: inherit;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.sv-goto-input:focus {
+  outline: 2px solid var(--sv-accent);
+  outline-offset: 1px;
+}
+
+.sv-goto-range {
+  padding: 2px 10px 6px;
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+/* Oplichtende maat (achter de SVG, net als de maatmarkeringen) */
+.sv-flash {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 6px;
+  background: var(--sv-accent);
+  opacity: 0;
+  animation: sv-flash 1.4s ease-out forwards;
+}
+
+@keyframes sv-flash {
+  0% { opacity: 0; }
+  12% { opacity: 0.5; }
+  40% { opacity: 0.22; }
+  62% { opacity: 0.5; }
+  100% { opacity: 0; }
+}
+
+/* ---- groot stuk: rest wordt op de achtergrond geladen -------------------- */
+
+.sv-bgnote {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: var(--sv-bar);
+  color: var(--sv-bar-ink);
+  border: 1px solid var(--sv-bar-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none; /* blokkeert pen en bladeren niet */
+}
+
+.sv-bgnote-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--sv-bar-border);
+  border-top-color: var(--sv-accent);
+  border-radius: 50%;
+  animation: sv-spin 0.9s linear infinite;
+}
+
+/* ---- venster "Partijen tonen/verbergen" ---------------------------------- */
+
+.sv-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  touch-action: manipulation;
+}
+
+.sv-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  max-height: min(900px, 100%);
+  padding: 8px;
+  background: var(--sv-bar);
+  color: var(--sv-bar-ink);
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 12px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+.sv-dlg-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 10px 4px;
+}
+
+.sv-dlg-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.sv-dlg-count {
+  flex: none;
+  font-size: 14px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-dlg-quick {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+
+.sv-dlg-list {
+  flex: 1 1 auto;
+  min-height: 88px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-top: 1px solid var(--sv-bar-border);
+  border-bottom: 1px solid var(--sv-bar-border);
+  padding: 4px 0;
+}
+
+.sv-dlg-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sv-dlg-row:not(:disabled):hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.sv-dlg-row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.sv-dlg-row:focus-visible {
+  outline: 2px solid var(--sv-accent);
+  outline-offset: -2px;
+}
+
+.sv-dlg-msg {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.sv-dlg-msg.is-error {
+  color: #c62828;
+}
+
+.score-view[data-theme="donker"] .sv-dlg-msg.is-error {
+  color: #ef9a9a;
+}
+
+.sv-dlg-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 6px 4px;
+}
+
+/* ---- PDF: ingezoomd mag het paginagebied scrollen ------------------------ */
+
+.score-view.sv-pdf .sv-main {
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  scrollbar-width: none; /* geen schuifbalken: die zouden de beschikbare breedte veranderen */
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.score-view.sv-pdf .sv-main::-webkit-scrollbar {
+  display: none;
+}
+
+/* margin: auto centreert als de pagina past, en begint links/boven als hij groter is */
+.score-view.sv-pdf .score-stage {
+  margin: auto;
+}
+
+.score-view.sv-pdf .sv-main.sv-pan {
+  touch-action: pan-x pan-y;
+}
+
+/* Telefoons: de werkbalk mag over twee regels (titel bovenaan). */
+@media (max-width: 599px) {
+  .sv-row { flex-wrap: wrap; }
+  .sv-title { flex: 1 1 100%; order: -1; min-height: 28px; line-height: 28px; }
+  .sv-pagelabel, .sv-zoomlabel { min-width: 40px; font-size: 14px; }
+  .sv-sep { display: none; }
+}
+
+/* ---- werkbalk onderaan (instelling) -------------------------------------- */
+
+.score-view.toolbar-bottom .sv-toolbar {
+  top: auto;
+  bottom: 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--sv-bar-border);
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.18);
+  padding-top: 2px;
+  padding-bottom: max(2px, env(safe-area-inset-bottom));
+}
+
+.score-view.toolbar-bottom .sv-inkopts {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
+.score-view.toolbar-bottom .sv-expand {
+  top: auto;
+  bottom: max(4px, env(safe-area-inset-bottom));
+}
+
+/* Panelen die onderaan zweven schuiven boven de balk. */
+.score-view.toolbar-bottom:not(.toolbar-hidden) .sym-panel:not(.sym-top) {
+  bottom: calc(56px + env(safe-area-inset-bottom));
+}
+
+.score-view.toolbar-bottom:not(.toolbar-hidden) .sv-bgnote {
+  bottom: calc(60px + env(safe-area-inset-bottom));
+}
+
+/* ---- ontwerp: zwevende, donkere balken ----------------------------------- */
+
+.score-view {
+  --sv-bg: #e9ebef;
+  --sv-btn-active: #141b2b;
+  --sv-accent: #a8322b;
+  --sv-serif: "Newsreader", "Source Serif 4", Charter, Georgia, "Noto Serif", serif;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* De balken zelf zijn inktblauw (licht thema) met witte iconen. */
+.score-view:not([data-theme="donker"]):not([data-theme="sepia"]) .sv-toolbar,
+.score-view:not([data-theme="donker"]):not([data-theme="sepia"]) .sv-concertbar {
+  --sv-bar: #141b2b;
+  --sv-bar-ink: #ffffff;
+  --sv-bar-border: #47526b;
+  --sv-btn: transparent;
+  --sv-btn-active: #ffffff;
+  --sv-btn-active-ink: #141b2b;
+  --sv-accent: #f0958f;
+}
+.score-view[data-theme="sepia"] .sv-toolbar,
+.score-view[data-theme="sepia"] .sv-concertbar {
+  --sv-bar: #3b2f1e;
+  --sv-bar-ink: #fff8e8;
+  --sv-bar-border: #7a6a4f;
+  --sv-btn: transparent;
+  --sv-btn-active: #fff8e8;
+  --sv-btn-active-ink: #3b2f1e;
+  --sv-accent: #f0a090;
+}
+.score-view[data-theme="donker"] .sv-toolbar,
+.score-view[data-theme="donker"] .sv-concertbar {
+  --sv-accent: #f0958f;
+}
+
+.sv-toolbar {
+  top: max(8px, env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  padding: 4px;
+  color: var(--sv-bar-ink);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(20, 27, 43, 0.28);
+}
+.score-view.toolbar-bottom .sv-toolbar {
+  top: auto;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  border: 0;
+  padding: 4px;
+  box-shadow: 0 6px 20px rgba(20, 27, 43, 0.28);
+}
+.sv-title { font-family: var(--sv-serif); font-size: 19px; }
+.sv-expand { border-radius: 10px; }
+
+/* Nummer binnen het concert: opent de snelle wissel. */
+.sv-nr {
+  flex: none; min-width: 36px; height: 44px; padding: 0 6px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--sv-accent); cursor: pointer;
+  font-family: var(--sv-serif); font-size: 22px; font-weight: 600; line-height: 1;
+}
+.sv-nr:hover, .sv-cnav:not(:disabled):hover, .sv-cchip:hover { background: rgba(127, 127, 127, 0.22); }
+.sv-nr:focus-visible, .sv-cnav:focus-visible, .sv-cchip:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 1px; }
+
+/* Concertbalk: vorig stuk, snelle wissel, volgend stuk. Zweeft tegenover de werkbalk
+   en verdwijnt samen met de werkbalk; het partituurvlak verandert niet van grootte. */
+.sv-concertbar {
+  position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 20;
+  display: flex; align-items: center; gap: 8px; padding: 6px;
+  background: var(--sv-bar); color: var(--sv-bar-ink);
+  border-radius: 12px; box-shadow: 0 6px 20px rgba(20, 27, 43, 0.28);
+}
+.score-view.toolbar-bottom .sv-concertbar { bottom: auto; top: max(8px, env(safe-area-inset-top)); }
+.score-view.toolbar-hidden .sv-concertbar { display: none; }
+.sv-cnav {
+  flex: 1 1 0; min-width: 0; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 15px; cursor: pointer;
+}
+.sv-cnav:disabled { visibility: hidden; }
+.sv-cnext { justify-content: flex-end; }
+.sv-cnav-arrow { flex: none; display: flex; }
+.sv-cnav-arrow svg { width: 20px; height: 20px; }
+.sv-cnav-nr { flex: none; color: var(--sv-accent); font-family: var(--sv-serif); font-size: 19px; font-weight: 600; }
+.sv-cnav-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-cchip {
+  flex: none; max-width: 50%; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  border: 1px solid var(--sv-bar-border); border-radius: 8px; background: transparent; color: inherit;
+  font: inherit; cursor: pointer;
+}
+.sv-cchip-text { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.sv-cchip-name { max-width: 100%; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-cdots { display: flex; gap: 5px; }
+.sv-cdots span { width: 7px; height: 7px; border-radius: 50%; background: var(--sv-bar-border); }
+.sv-cdots .is-done { background: #8d97a8; }
+.sv-cdots .is-cur { background: var(--sv-accent); }
+.sv-cchip-arrow { flex: none; display: flex; }
+.sv-cchip-arrow svg { width: 18px; height: 18px; }
+.score-view.toolbar-bottom .sv-cchip-arrow { transform: rotate(180deg); }
+
+/* Snelle wissel (lijst in het zwevende menu). */
+.sv-popover[data-kind="switch"] { width: 400px; border-radius: 14px; }
+.sv-switch-title { font-family: var(--sv-serif); font-size: 20px; font-weight: 600; opacity: 1; }
+.sv-switch-nr { flex: none; width: 24px; text-align: right; color: var(--sv-accent); font-family: var(--sv-serif); font-size: 20px; font-weight: 600; }
+.sv-switch-item.is-active .sv-switch-nr { color: inherit; }
+.sv-switch-kind { flex: none; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--sv-accent); }
+.sv-switch-item.is-active .sv-switch-kind { color: inherit; }
+
+/* Panelen die onderaan zweven blijven boven de concertbalk. */
+.score-view.has-concertbar:not(.toolbar-bottom):not(.toolbar-hidden) .sym-panel:not(.sym-top) { bottom: calc(76px + env(safe-area-inset-bottom)); }
+.score-view.has-concertbar:not(.toolbar-bottom):not(.toolbar-hidden) .sv-bgnote { bottom: calc(80px + env(safe-area-inset-bottom)); }
+.score-view.toolbar-bottom:not(.toolbar-hidden) .sym-panel:not(.sym-top) { bottom: calc(68px + env(safe-area-inset-bottom)); }
+
+@media (max-width: 599px) {
+  .sv-cnav-title { display: none; }
+  .sv-cnav { flex: 0 0 auto; }
+  .sv-cchip { flex: 1 1 auto; max-width: none; justify-content: center; }
+}
+/* snelle wissel: werk met delen (ingeklapt één regel, uitgeklapt de delen eronder) */
+.sv-switch-fold { flex: none; display: inline-flex; opacity: 0.6; transition: transform 0.12s; }
+.sv-switch-fold svg { width: 16px; height: 16px; }
+.sv-switch-work.is-open .sv-switch-fold { transform: rotate(90deg); }
+.sv-switch-item.is-part { padding-left: 34px; }
+.sv-switch-item.is-part .sv-switch-nr { font-size: 16px; width: 20px; opacity: 0.85; }
+/* werkbalk onderaan: de extra regel (uitleg en kleuren bij markeren) staat bóven de knoppen,
+   zodat de knoppen op hun plek blijven */
+.score-view.toolbar-bottom .sv-toolbar { display: flex; flex-direction: column-reverse; }
+.score-view.toolbar-bottom.toolbar-hidden .sv-toolbar { display: none; }
+.score-view.toolbar-bottom .sv-markbar {
+  margin-top: 0; margin-bottom: 2px; padding: 2px 0 4px;
+  border-top: 0; border-bottom: 1px solid var(--sv-bar-border);
+}
+/* Korte melding bij de knop op de pen (Gum / Pen) */
+.sv-penhint {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: rgba(20, 26, 43, 0.88);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.sv-penhint.show { opacity: 1; }
+
+/* Cijferkiezer voor "ga naar maat" (geen schermtoetsenbord) */
+.sv-goto-display {
+  margin: 4px 6px 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 8px;
+  background: var(--sv-btn);
+  color: var(--sv-bar-ink);
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sv-goto-display.is-empty { opacity: 0.35; }
+.sv-goto-display:focus { outline: none; }
+.sv-goto-display:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 1px; }
+.sv-goto-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 0 6px 6px;
+}
+.sv-goto-key {
+  min-height: 56px;
+  border: 1px solid var(--sv-bar-border);
+  border-radius: 10px;
+  background: var(--sv-btn);
+  color: var(--sv-bar-ink);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.sv-goto-key:active { filter: brightness(0.9); }
+.sv-goto-back { font-size: 20px; font-weight: 400; }
+.sv-goto-go {
+  background: var(--sv-accent);
+  border-color: var(--sv-accent);
+  color: #fff;
+  font-size: 30px;
+}
+
+/* ---- afspelen (player.js) ---- */
+.sv-playbar {
+  display: flex; align-items: center; gap: 6px; margin-top: 2px; padding: 4px 0 2px;
+  border-top: 1px solid var(--sv-bar-border); min-width: 0;
+}
+.sv-playbar[hidden] { display: none; }
+.score-view.toolbar-bottom .sv-playbar {
+  margin-top: 0; margin-bottom: 2px; padding: 2px 0 4px;
+  border-top: 0; border-bottom: 1px solid var(--sv-bar-border);
+}
+.sv-playbar > .sv-btn { flex: none; }
+.sv-play-tempo { flex: none; display: flex; align-items: center; gap: 2px; }
+.sv-play-tempo .sv-btn { min-width: 40px; font-size: 20px; line-height: 1; }
+.sv-play-rate { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+.sv-play-parts {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px;
+  overflow-x: auto; scrollbar-width: none; padding: 0 4px;
+}
+.sv-play-parts::-webkit-scrollbar { display: none; }
+.sv-play-part {
+  flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1.5px solid currentColor; font-size: 14px;
+}
+.sv-play-part.is-mine { font-weight: 700; }
+.sv-play-part[data-level="1"] { opacity: 0.6; border-style: dashed; }
+.sv-play-part[data-level="2"] { opacity: 0.38; border-style: dotted; text-decoration: line-through; }
+.sv-play-pos { flex: none; min-width: 70px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; opacity: 0.85; }
+.sv-playcursor {
+  position: absolute; pointer-events: none; border-radius: 6px;
+  background: var(--sv-accent); opacity: 0.16;
+}
+.sv-play-pitch { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 8px; }
+.sv-play-bpm { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 8px; }
+.sv-playtempo {
+  position: absolute; pointer-events: none; font-size: 13px; line-height: 18px; padding: 0 5px;
+  border-radius: 4px; background: var(--sv-accent); color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sv-tempo-nudge { display: flex; gap: 6px; justify-content: center; margin: 6px 0; }
+.sv-tempo-nudge .sv-btn { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+.sv-tempo-clear { display: block; width: 100%; margin-top: 8px; }
+.score-view.can-orient .sv-row > .sv-more { display: inline-flex; }

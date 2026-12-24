@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Geen actiebalk; de webapp tekent alles zelf. -->
+    <style name="Theme.Koorblad" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/koorblad_background</item>
+        <item name="android:colorBackground">@color/koorblad_background</item>
+    </style>
+</resources>

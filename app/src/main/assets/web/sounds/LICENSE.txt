@@ -1,0 +1,16 @@
+Klanken in deze map (piano/, koor/): afzonderlijke tonen van "Acoustic Grand Piano" en
+"Choir Aahs" uit de Fluid (R3) General MIDI SoundFont, als mp3 gerenderd door het project
+midi-js-soundfonts (https://github.com/gleitz/midi-js-soundfonts). Hier is elke derde toon
+opgenomen; de speler stemt de tussenliggende tonen bij.
+
+FluidR3_GM.sf2: Copyright (c) 2000-2002, 2008 Frank Wen.
+Vrijgegeven onder de Creative Commons Attribution 3.0-licentie
+(https://creativecommons.org/licenses/by/3.0/us/), zoals vermeld door midi-js-soundfonts.
+
+Klanken in vrouwen/ en mannen/: koortonen ("Chorus Female", "Chorus Male") uit Sonatina
+Symphonic Orchestra van Mattias Westlund (mattiaswestlund.net), in de uitgave van
+https://github.com/peastman/sso. Hier ingekort tot 3,3 s, mono, 22,05 kHz; elke derde toon.
+Vrijgegeven onder de Creative Commons Sampling Plus 1.0-licentie
+(https://creativecommons.org/licenses/sampling+/1.0/). Let op: die licentie staat verspreiden
+toe voor niet-commercieel gebruik; bij commerciële verspreiding van de app moeten deze
+klanken eruit.

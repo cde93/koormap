@@ -1,0 +1,171 @@
+/* symbols.css — tekenlaag (dynamiek, vorken, …) en tekenpalet */
+
+/* De laag ligt precies over de stage (zie symbols.js) en vangt nooit zelf events op. */
+.sym-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sym-preview {
+  opacity: 0.55;
+}
+
+.sym-active {
+  cursor: crosshair;
+}
+
+/* ---- palet ------------------------------------------------------------- */
+
+.sym-panel {
+  position: absolute;
+  left: 50%;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 35;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--sv-bar, var(--surface, #f7f7f7));
+  color: var(--sv-bar-ink, var(--fg, #1d1d1d));
+  border: 1px solid var(--sv-bar-border, var(--border, #d0d0d0));
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.sym-panel.sym-top {
+  bottom: auto;
+  top: 8px;
+}
+
+.sym-panel[hidden] {
+  display: none !important;
+}
+
+.sym-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+}
+
+.sym-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.sym-btn {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sym-btn:hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.sym-btn.is-active {
+  background: var(--sv-btn-active, var(--accent, #1565c0));
+  border-color: var(--sv-btn-active, var(--accent, #1565c0));
+  color: var(--sv-btn-active-ink, var(--accent-fg, #ffffff));
+}
+
+.sym-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+.sym-btn:focus-visible {
+  outline: 2px solid #1e88e5;
+  outline-offset: 1px;
+}
+
+.sym-btn svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sym-glyph-dyn {
+  font-family: 'Times New Roman', Georgia, serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.sym-glyph-text {
+  font-family: 'Times New Roman', Georgia, serif;
+  font-style: italic;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.sym-wide {
+  padding: 0 12px;
+  border-color: var(--sv-bar-border, var(--border, #d0d0d0));
+  background: var(--sv-btn, var(--bg, #ffffff));
+}
+
+.sym-done {
+  background: var(--sv-btn-active, var(--accent, #1565c0));
+  border-color: var(--sv-btn-active, var(--accent, #1565c0));
+  color: var(--sv-btn-active-ink, var(--accent-fg, #ffffff));
+}
+
+.sym-hint {
+  flex: 1 1 180px;
+  max-width: 28em;
+  font-size: 13px;
+  line-height: 1.3;
+  opacity: 0.75;
+}
+
+@media (max-width: 600px) {
+  .sym-hint { display: none; }
+  .sym-row { gap: 2px 6px; }
+}
+
+.sym-hover {
+  opacity: 0.4;
+}
+
+.sym-hover-box {
+  opacity: 0.75;
+}

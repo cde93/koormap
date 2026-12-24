@@ -1,0 +1,131 @@
+/* ink.css — penlaag en werkbalk voor aantekeningen */
+
+/* Canvassen liggen precies over de stage; ze vangen nooit zelf events op
+   (invoer gaat via capture-listeners op window, zie ink.js). */
+.ink-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.ink-layer-live {
+  z-index: 6;
+}
+
+.ink-active.ink-tool-pen,
+.ink-active.ink-tool-marker {
+  cursor: crosshair;
+}
+.ink-active.ink-tool-eraser {
+  cursor: cell;
+}
+.ink-active {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Werkbalk */
+.ink-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.ink-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.ink-sep {
+  display: inline-block;
+  width: 1px;
+  height: 28px;
+  margin: 0 4px;
+  background: currentColor;
+  opacity: 0.25;
+}
+.ink-hidden {
+  display: none !important;
+}
+
+.ink-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.ink-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ink-btn:hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+.ink-btn.is-active,
+.ink-btn[aria-pressed="true"] {
+  background: rgba(127, 127, 127, 0.3);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.ink-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+.ink-btn:focus-visible {
+  outline: 2px solid #1e88e5;
+  outline-offset: 1px;
+}
+
+.ink-dot {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.ink-swatch-marker .ink-dot {
+  border-radius: 4px;
+  width: 26px;
+  height: 14px;
+  opacity: 0.8;
+}
+.ink-width .ink-dot {
+  background: currentColor;
+  box-shadow: none;
+}
+.ink-swatch.is-active,
+.ink-width.is-active {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* Donker thema: donkere penkleuren worden licht weergegeven (opgeslagen kleur blijft gelijk). */
+.theme-donker .ink-swatch[data-color="#212121"] .ink-dot {
+  background: #ececec !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+.theme-donker .ink-swatch[data-color="#c62828"] .ink-dot { background: #ff7070 !important; }
+.theme-donker .ink-swatch[data-color="#1565c0"] .ink-dot { background: #6cb6ff !important; }
+.theme-donker .ink-swatch[data-color="#2e7d32"] .ink-dot { background: #7ed67e !important; }
+.theme-donker .ink-dot {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.theme-donker .ink-width .ink-dot {
+  box-shadow: none;
+}

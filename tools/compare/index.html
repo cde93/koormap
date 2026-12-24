@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Koormap – vergelijking mscz-omzetter</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; }
+  pre { white-space: pre-wrap; background: #f4f4f4; padding: 8px; }
+  .ok { color: #1b5e20; } .bad { color: #b71c1c; }
+</style>
+</head>
+<body>
+<h1>Vergelijking mscz-omzetter met MuseScore-export</h1>
+<p id="status">Bezig…</p>
+<div id="out"></div>
+<script src="../vendor/verovio-toolkit-wasm.js"></script>
+<script type="module">
+import { msczToMusicXml } from '../js/mscz.js';
+import { normalize, compare } from './compare.js';
+
+const only = new URLSearchParams(location.search).get('only');
+const manifest = await (await fetch('manifest.json')).json();
+const out = document.getElementById('out');
+const results = [];
+
+await new Promise((res) => {
+  if (verovio.module.HEAPU8) return res();
+  verovio.module.onRuntimeInitialized = res;
+});
+const tk = new verovio.toolkit();
+
+for (const item of manifest) {
+  if (only && !item.name.includes(only)) continue;
+  const r = { name: item.name };
+  try {
+    const bytes = new Uint8Array(await (await fetch('data/' + item.mscz)).arrayBuffer());
+    const refText = await (await fetch('data/' + item.ref)).text();
+    const t0 = performance.now();
+    const { xml, warnings } = await msczToMusicXml(bytes, item.name + '.mscz');
+    r.ms = Math.round(performance.now() - t0);
+    r.warnings = warnings;
+    const c = compare(normalize(xml), normalize(refText));
+    Object.assign(r, c);
+    try { r.verovio = tk.loadData(xml) ? tk.getPageCount() : 0; } catch (e) { r.verovio = 'fout: ' + e.message; }
+  } catch (e) {
+    r.error = String(e && e.stack || e);
+  }
+  results.push(r);
+  const div = document.createElement('div');
+  const good = !r.error && r.ok && r.verovio > 0;
+  div.innerHTML = `<h3 class="${good ? 'ok' : 'bad'}">${good ? '✓' : '✗'} ${r.name}</h3>`;
+  const pre = document.createElement('pre');
+  pre.textContent = r.error ? r.error
+    : `maten: ${r.total}, afwijkend: ${r.bad}, attributen afwijkend: ${r.headBad}, Verovio-pagina's: ${r.verovio}, ${r.ms} ms\n`
+      + (r.warnings.length ? 'waarschuwingen: ' + r.warnings.join('; ') + '\n' : '')
+      + r.diffs.join('\n');
+  div.append(pre);
+  out.append(div);
+}
+window.__results = results;
+document.getElementById('status').textContent =
+  `Klaar: ${results.filter((r) => !r.error && r.ok).length} van ${results.length} exact gelijk.`;
+</script>
+</body>
+</html>
