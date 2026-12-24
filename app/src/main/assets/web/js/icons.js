@@ -51,6 +51,8 @@ const PATHS = {
     '<path d="M11.9 16.2V3.5"/>' +
     '<path d="M19 4v6.5M16.6 6.4L19 4l2.4 2.4"/>' +
     '<path d="M19 13.5V20M16.6 17.6L19 20l2.4-2.4"/>',
+  // letter met lettergreepstreepjes eronder (tekst wijzigen)
+  lyricEdit: '<path d="M5 5h11M10.5 5v9"/><path d="M4 19h4M10.5 19h4M17 19h3"/>',
   undo: '<path d="M9 5L4 10l5 5"/><path d="M4 10h10a5 5 0 0 1 0 10h-3"/>',
   redo: '<path d="M15 5l5 5-5 5"/><path d="M20 10H10a5 5 0 0 0 0 10h3"/>',
 };

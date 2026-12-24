@@ -17,6 +17,8 @@
 // de lijst door; ze worden per pagina toegepast vlak voordat die gerenderd wordt (zie
 // makeNoteEditor). noteInfo(id), findNote(pos) en getNoteMarks() geven informatie terug.
 
+import { applyLyricEdits, lyricsIn, normText } from './lyric-xml.js';
+
 const MEI_NS = 'http://www.music-encoding.org/ns/mei';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 
@@ -1169,6 +1171,24 @@ function makeNoteEditor(getTk) {
   };
 }
 
+// Tekstwijzigingen (lyric-edit.js) → genormaliseerde kopie:
+// [{ measure, staff (origineel balknummer), ord, text, orig }].
+function cleanLyricEdits(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const e of list) {
+    if (!e || typeof e !== 'object') continue;
+    const measure = Math.round(Number(e.measure));
+    const staff = Math.round(Number(e.staff));
+    const ord = Math.round(Number(e.ord));
+    if (!(measure >= 0) || !(staff >= 1) || !(ord >= 0)) continue;
+    const text = typeof e.text === 'string' ? e.text.trim().slice(0, 80) : '';
+    if (!text || typeof e.orig !== 'string') continue;
+    out.push({ measure, staff, ord, text, orig: e.orig });
+  }
+  return out;
+}
+
 // Lijst wijzigingen uit het aantekeningendocument → genormaliseerde kopie (voor de worker).
 function cleanNoteEdits(list) {
   if (!Array.isArray(list)) return [];
@@ -1218,7 +1238,10 @@ class Engine {
     this._fullError = null;    // fase 2 mislukt
     this._pendingFirst = false; // opdracht loopt, nog niets nieuws te tonen
     this._appliedKey = '';     // opties van de laatste opdracht
-    this._srcXml = '';         // MusicXML zoals aangeleverd
+    this._srcXml = '';         // MusicXML zoals aangeleverd, met de tekstwijzigingen erin
+    this._origXml = '';        // MusicXML zoals aangeleverd (zonder tekstwijzigingen)
+    this._partwise = false;
+    this._lyricEdits = [];     // gewenste tekstwijzigingen (genormaliseerd)
     this._cleanXml = null;     // opgeschoond (alleen hoofdthread)
     this._srcKey = 0;
     this._xmlNs = [];          // maatnummers uit de MusicXML (voor fase 1)
@@ -1507,6 +1530,12 @@ class Engine {
     const want = opts && Array.isArray(opts.hiddenParts) ? opts.hiddenParts : [];
     this._hidden = this._sanitizeHidden(want) || new Set();
     this._noteEdits = cleanNoteEdits(opts && opts.noteEdits);
+    // opts.lyricEdits: tekstwijzigingen; ze gaan het bestand in voordat het gezet wordt.
+    this._origXml = xml;
+    this._partwise = !!info.partwise;
+    this._lyricEdits = cleanLyricEdits(opts && opts.lyricEdits);
+    xml = this._withLyrics(xml);
+    this._srcXml = xml;
     // opts.cacheId: naam waaronder de regelindeling op dit apparaat onthouden wordt.
     this._cacheId = opts && opts.cacheId ? String(opts.cacheId) : '';
     this._page = 1;
@@ -1604,7 +1633,8 @@ class Engine {
         }
         this._pendingFirst = false;
         this._installDoc(doc);
-        if (spec.show) this._showFirst(anchor);
+        // follow: heeft de gebruiker intussen gebladerd, dan blijft hij waar hij nu is
+        if (spec.show) this._showFirst(spec.follow ? this._anchor : anchor);
         this._emit('layout', { pageCount: this.pageCount, page: this._page });
         this._emit('progress', { phase, done: true });
         resolve(true);
@@ -2466,6 +2496,144 @@ class Engine {
   // Nieuwe lijst toonhoogtewijzigingen (zonder herladen). De huidige pagina wordt opnieuw
   // gerenderd als hij geraakt wordt ('pagerendered' vuurt dan); andere geraakte pagina's
   // verdwijnen uit de cache. → Promise<boolean> (true = huidige pagina opnieuw getoond).
+  // ---- liedtekst wijzigen (lyric-edit.js) -------------------------------------
+
+  // Originele balk → { partId, staffInPart } in de MusicXML, of null.
+  _lyricPart(staff) {
+    if (!this._partwise || !this._allParts) return null;
+    for (const p of this._allParts) {
+      const k = p.staves.indexOf(staff);
+      if (k >= 0 && p.id != null) return { partId: p.id, staffInPart: k + 1 };
+    }
+    return null;
+  }
+
+  // De MusicXML met de gewenste tekstwijzigingen erin (of ongewijzigd).
+  _withLyrics(xml) {
+    if (!this._lyricEdits.length) return xml;
+    try {
+      const edits = [];
+      for (const e of this._lyricEdits) {
+        const p = this._lyricPart(e.staff);
+        if (p) edits.push(Object.assign({}, e, p));
+      }
+      return applyLyricEdits(xml, edits).xml;
+    } catch (err) {
+      console.error('[engine] tekstwijzigingen toepassen mislukt', err);
+      return xml;
+    }
+  }
+
+  get canEditLyrics() { return !!(this._partwise && this._allParts && this._origXml); }
+
+  /**
+   * Gegevens van de lettergreep waar `el` (een element in de pagina) bij hoort:
+   * { measure, staff, ord, text, orig, el } of null als ze niet betrouwbaar terug te vinden
+   * is in het bestand. text = wat er nu staat, orig = wat het bestand oorspronkelijk zegt.
+   */
+  lyricInfo(el) {
+    const doc = this._doc;
+    if (!doc || !el || !el.closest || !this.canEditLyrics) return null;
+    const gv = el.closest('g.verse');
+    const gs = gv && gv.closest('g.staff');
+    const gm = gs && gs.closest('g.measure');
+    const info = gm && doc.measureInfo.get(gm.id);
+    if (!info) return null;
+    let staff = this.staffOfElement(gs);
+    if (staff == null) {
+      let k = 0;
+      for (const c of gm.children) {
+        if (!c.classList || !c.classList.contains('staff')) continue;
+        k++;
+        if (c === gs) break;
+      }
+      staff = this._orig(k);
+    }
+    const part = this._lyricPart(staff);
+    if (!part) return null;
+    const ord = Array.prototype.indexOf.call(gs.querySelectorAll('g.verse'), gv);
+    const cur = lyricsIn(this._srcXml, part.partId, info.index, part.staffInPart)[ord];
+    const was = lyricsIn(this._origXml, part.partId, info.index, part.staffInPart)[ord];
+    if (!cur || !was) return null;
+    // Alleen als de pagina en het bestand het over dezelfde lettergreep hebben.
+    if (normText(cur.text) !== normText(gv.textContent)) return null;
+    return { measure: info.index, staff, ord, text: cur.text, orig: was.text, el: gv };
+  }
+
+  /** Het vers-element van een lettergreep op de huidige pagina, of null. */
+  lyricEl(pos) {
+    const doc = this._doc;
+    const svg = this.svg;
+    if (!doc || !svg || !pos) return null;
+    for (const gm of svg.querySelectorAll('g.measure')) {
+      const info = doc.measureInfo.get(gm.id);
+      if (!info || info.index !== pos.measure) continue;
+      let k = 0;
+      for (const gs of gm.children) {
+        if (!gs.classList || !gs.classList.contains('staff')) continue;
+        k++;
+        let staff = this.staffOfElement(gs);
+        if (staff == null) staff = this._orig(k);
+        if (staff !== pos.staff) continue;
+        return gs.querySelectorAll('g.verse')[pos.ord] || null;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Welke wijzigingen uit `list` (standaard: de lijst van de engine) passen op het bestand:
+   * [{ measure, staff, ord }].
+   */
+  appliedLyricEdits(list) {
+    const edits = list ? cleanLyricEdits(list) : this._lyricEdits;
+    if (!edits.length || !this.canEditLyrics) return [];
+    const out = [];
+    for (const e of edits) {
+      const p = this._lyricPart(e.staff);
+      if (!p) continue;
+      const l = lyricsIn(this._origXml, p.partId, e.measure, p.staffInPart)[e.ord];
+      if (l && normText(l.text) === normText(e.orig)) out.push({ measure: e.measure, staff: e.staff, ord: e.ord });
+    }
+    return out;
+  }
+
+  /**
+   * Nieuwe lijst tekstwijzigingen: het stuk wordt opnieuw gezet (de pagina blijft staan tot
+   * de nieuwe klaar is). → Promise<boolean> (false = er veranderde niets).
+   */
+  setLyricEdits(list) {
+    this._lyricEdits = cleanLyricEdits(list);
+    if (!this._loaded || this._destroyed || !this.canEditLyrics) return Promise.resolve(false);
+    const next = this._withLyrics(this._origXml);
+    if (next === this._srcXml) return Promise.resolve(false);
+    const anchor = this._anchor;
+    this._srcXml = next;
+    this._cleanXml = null;
+    if (this._mode === 'main') {
+      const run = async () => {
+        await nextFrame();
+        if (this._destroyed) return false;
+        this._mainLoad();
+        this._showPageNow(this.pageOfMeasure(anchor));
+        this._anchor = anchor;
+        this._emit('layout', { pageCount: this.pageCount, page: this._page });
+        return true;
+      };
+      this._mainQueue = this._mainQueue.then(run, run);
+      return this._mainQueue;
+    }
+    const oldKey = this._srcKey;
+    this._srcKey = ++srcCounter;
+    const key = this._srcKey;
+    // lopend werk voor de vorige versie afbreken, dan de nieuwe bron en opnieuw zetten
+    callWorker(this._ws, 'cancel', { srcKey: oldKey }).catch(() => {});
+    return callWorker(this._ws, 'source', { xml: next, srcKey: key }).then(() => {
+      if (this._destroyed || key !== this._srcKey) return false;
+      return this._runJob({ reason: 'lyrics', anchor, show: true, follow: true });
+    }).then((ok) => ok !== false);
+  }
+
   setNoteEdits(list) {
     this._noteEdits = cleanNoteEdits(list);
     const doc = this._doc;

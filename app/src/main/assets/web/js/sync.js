@@ -9,10 +9,11 @@
 
 // noteEdits (toonhoogtewijzigingen, note-edit.js) hebben een id die uit de positie van de
 // noot volgt (zie noteEditId), zodat twee apparaten die dezelfde noot wijzigen samenvallen.
-const LISTS = ['groups', 'symbols', 'noteEdits'];
+// lyricEdits (tekstwijzigingen, lyric-edit.js) idem: id uit de positie van de lettergreep.
+const LISTS = ['groups', 'symbols', 'noteEdits', 'lyricEdits'];
 const PREF_KEYS = ['myPart', 'dimOthers', 'hiddenParts', 'tempos'];
 // Velden die mergeDocs zelf bepaalt; alle andere velden worden ongewijzigd meegenomen.
-const KNOWN = new Set(['version', 'groups', 'symbols', 'noteEdits', 'deleted', 'measureMarks', 'marksT',
+const KNOWN = new Set(['version', 'groups', 'symbols', 'noteEdits', 'lyricEdits', 'deleted', 'measureMarks', 'marksT',
   'prefsT', 'modifiedAt', ...PREF_KEYS]);
 const TOMBSTONE_MAX_AGE = 180 * 24 * 3600 * 1000;
 const OLD_T = 1; // tijdstempel voor items van vóór de synchronisatie
@@ -79,18 +80,31 @@ export function noteEditId(e) {
   return ('n' + p(o.measure) + 'x' + p(o.staff) + 'x' + p(o.layer) + 'x' + p(o.index)).padEnd(10, 'z');
 }
 
+/**
+ * Deterministische id van een tekstwijziging uit haar positie
+ * (maatindex, originele balk, rangnummer van de lettergreep).
+ */
+export function lyricEditId(e) {
+  const p = (v) => Math.max(0, Math.round(num(v)));
+  const o = e && typeof e === 'object' ? e : {};
+  return ('l' + p(o.measure) + 'x' + p(o.staff) + 'x' + p(o.ord)).padEnd(10, 'z');
+}
+
+// Lijsten waarvan de id uit de positie volgt.
+const POS_ID = { noteEdits: noteEditId, lyricEdits: lyricEditId };
+
 function idPrefix(list) {
   return list === 'groups' ? 'g' : 's';
 }
 
 // noteEdits: id's nooit vervangen (alleen een ontbrekende/ongeldige id uit de positie
 // afleiden); twee items met dezelfde id → het nieuwste blijft (deterministisch).
-function ensureNoteEditIds(arr) {
+function ensureNoteEditIds(arr, idOf = noteEditId) {
   let changed = false;
   const best = new Map();
   for (const it of arr) {
     if (!it || typeof it !== 'object') continue;
-    if (typeof it.id !== 'string' || !ID_RE.test(it.id)) { it.id = noteEditId(it); changed = true; }
+    if (typeof it.id !== 'string' || !ID_RE.test(it.id)) { it.id = idOf(it); changed = true; }
     if (typeof it.t !== 'number' || !isFinite(it.t)) { it.t = OLD_T; changed = true; }
     const cur = best.get(it.id);
     if (!cur || pick(num(cur.t), stableStringify(cur), num(it.t), stableStringify(it)) === 'b') best.set(it.id, it);
@@ -120,8 +134,8 @@ export function ensureIds(doc) {
   for (const list of LISTS) {
     const arr = doc[list];
     if (!Array.isArray(arr)) continue;
-    if (list === 'noteEdits') {
-      if (ensureNoteEditIds(arr)) changed = true;
+    if (POS_ID[list]) {
+      if (ensureNoteEditIds(arr, POS_ID[list])) changed = true;
       continue;
     }
     const prefix = idPrefix(list);
@@ -174,7 +188,7 @@ export function stampChanges(prev, doc, now) {
     const present = new Set();
     for (const it of cur) {
       if (!it || typeof it !== 'object') continue;
-      if (typeof it.id !== 'string' || !it.id) it.id = list === 'noteEdits' ? noteEditId(it) : newId(idPrefix(list));
+      if (typeof it.id !== 'string' || !it.id) it.id = POS_ID[list] ? POS_ID[list](it) : newId(idPrefix(list));
       present.add(it.id);
       const old = before.get(it.id);
       if (tomb.has(it.id)) {

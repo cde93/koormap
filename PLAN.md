@@ -312,3 +312,11 @@ voorheen verdwenen ze dan uit beeld en uit het afspelen.
 - Alleen vooruit en alleen binnen een werk. Terugbladeren naar het vorige deel, wisselen via de lijst en losse stukken in een concert laden zoals voorheen.
 - Het klaargezette deel telt pas als "geopend" (en onthoudt pas zijn plek) zodra het in beeld komt. Bij terug naar de bibliotheek, een ander stuk of gewijzigde gegevens na synchronisatie wordt het weggegooid.
 - Zonder worker (terugval op de hoofdthread) wordt er niets klaargezet.
+
+## Tekst wijzigen
+
+- Knop "Tekst wijzigen" in de werkbalk (naast "Noot wijzigen"): tik op een lettergreep, typ de nieuwe tekst in de balk, Enter of "Opslaan". "Origineel" zet de tekst uit het bestand terug; ongedaan maken werkt ook.
+- Opslag bij de aantekeningen (`lyricEdits`: maat, originele balk, rangnummer van de lettergreep, nieuwe en oorspronkelijke tekst); het bestand zelf blijft ongewijzigd. Gaat mee in backup en synchronisatie.
+- De wijzigingen gaan bij het laden het bestand in voordat het gezet wordt (`js/lyric-xml.js`). Na een wijziging staat de nieuwe tekst meteen op de pagina en wordt het stuk op de achtergrond opnieuw gezet.
+- Een wijziging geldt alleen zolang de tekst in het bestand nog de oorspronkelijke is (na "Vervangen door nieuwe versie" kan dat anders zijn; de wijziging blijft dan bewaard maar wordt niet toegepast).
+- Alleen bestaande lettergrepen, alleen MusicXML per partij, niet in PDF. Nog niet: tekst toevoegen of weghalen, koppelstreepjes aanpassen.

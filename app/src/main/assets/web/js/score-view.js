@@ -13,6 +13,7 @@ import { createHighlight, MARK_COLORS } from './highlight.js';
 import { createInk, mountInkToolbar } from './ink.js';
 import { createSymbols, mountSymbolPalette } from './symbols.js';
 import { createNoteEdit } from './note-edit.js';
+import { createLyricEdit } from './lyric-edit.js';
 import { icon } from './icons.js';
 import { ensureIds, stampChanges } from './sync.js';
 import { workMap, programme, partName } from './works.js';
@@ -161,6 +162,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   let ink = null;
   let symbols = null;
   let noteEdit = null; // toonhoogte van noten wijzigen (note-edit.js)
+  let lyricEdit = null; // liedtekst wijzigen (lyric-edit.js)
   let flashEl = null;
   let flashTimer = null;
   let flashIndex = -1;
@@ -244,6 +246,10 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   const noteBtn = ibtn('noteEdit', 'Noot wijzigen', () => setNoteMode(!(noteEdit && noteEdit.active)), 'sv-note');
   noteBtn.setAttribute('aria-pressed', 'false');
   noteBtn.disabled = true;
+  const lyricBtn = ibtn('lyricEdit', 'Tekst wijzigen', () => setLyricMode(!(lyricEdit && lyricEdit.active)), 'sv-lyric');
+  lyricBtn.setAttribute('aria-pressed', 'false');
+  lyricBtn.disabled = true;
+  const lyricbar = h('div', { class: 'sv-markbar sv-lyricbar', hidden: true });
   const zoomLabel = h('span', { class: 'sv-zoomlabel', text: '100%' });
   const inkTools = h('div', { class: 'ink-tools' });
   const inkOpts = h('div', { class: 'sv-inkopts', hidden: true });
@@ -307,6 +313,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       markBtn,
       symBtn,
       noteBtn,
+      lyricBtn,
       playBtn,
       inkTools,
       h('div', { class: 'sv-group sv-wide' }, zoomOutBtn, zoomLabel, zoomInBtn),
@@ -316,6 +323,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     ),
     inkOpts,
     markbar,
+    lyricbar,
     playbar,
   );
 
@@ -541,7 +549,8 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   // De pen schrijft direct, behalve als een andere stand de pen nodig heeft om te tikken.
   function refreshPenAuto() {
     if (!ink || typeof ink.setPenAuto !== 'function') return;
-    const busy = (highlight && highlight.markMode) || (symbols && symbols.active) || (noteEdit && noteEdit.active);
+    const busy = (highlight && highlight.markMode) || (symbols && symbols.active) || (noteEdit && noteEdit.active) ||
+      (lyricEdit && lyricEdit.active);
     ink.setPenAuto(settings.penWrites !== false && !busy);
   }
 
@@ -597,7 +606,9 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     const inSym = !!(symbols && symbols.active);
     const inMark = !!(highlight && highlight.markMode);
     const inNote = !!(noteEdit && noteEdit.active);
-    if (inSym || inMark || inNote) {
+    const inLyric = !!(lyricEdit && lyricEdit.active);
+    if (inLyric) setLyricMode(false);
+    if (inSym || inMark || inNote || inLyric) {
       if (inSym) setSymbolMode(false);
       if (inMark) setMarkMode(false);
       if (inNote) setNoteMode(false);
@@ -680,6 +691,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     }
     if (on && symbols) symbols.setActive(false);
     if (on && noteEdit) noteEdit.setActive(false);
+    if (on && lyricEdit) lyricEdit.setActive(false);
     highlight.setMarkMode(on);
     updateMarkbar();
   }
@@ -691,6 +703,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     if (on) {
       if (highlight && highlight.markMode) setMarkMode(false);
       if (noteEdit) noteEdit.setActive(false);
+      if (lyricEdit) lyricEdit.setActive(false);
       if (ink) {
         try { ink.setTool(null); } catch (e) { console.error(e); }
       }
@@ -709,7 +722,33 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         try { ink.setTool(null); } catch (e) { console.error(e); }
       }
     }
+    if (on && lyricEdit) lyricEdit.setActive(false);
     noteEdit.setActive(on);
+  }
+
+  // Tekst wijzigen (lyric-edit.js): sluit pen-gereedschap, Markeren, Tekens en Noot wijzigen uit.
+  function setLyricMode(on) {
+    if (!lyricEdit) return;
+    closePopover();
+    if (on) {
+      if (highlight && highlight.markMode) setMarkMode(false);
+      if (symbols && symbols.active) symbols.setActive(false);
+      if (noteEdit) noteEdit.setActive(false);
+      if (ink) {
+        try { ink.setTool(null); } catch (e) { console.error(e); }
+      }
+      if (el.classList.contains('toolbar-hidden')) setToolbar(true);
+    }
+    lyricEdit.setActive(on);
+  }
+
+  function updateLyricBtn(st) {
+    const on = !!(st && st.active);
+    lyricBtn.classList.toggle('is-active', on);
+    lyricBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    lyricbar.hidden = !on;
+    el.classList.toggle('is-lyricedit', on);
+    refreshPenAuto();
   }
 
   function updateNoteBtn(st) {
@@ -1750,6 +1789,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         else if (highlight && highlight.markMode) setMarkMode(false);
         else if (symbols && symbols.active) symbols.escape();
         else if (noteEdit && noteEdit.active) noteEdit.escape();
+        else if (lyricEdit && lyricEdit.active) lyricEdit.escape();
         else if (ink && ink.tool) ink.setTool(null);
         else return;
         break;
@@ -1849,6 +1889,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         partBtn.hidden = true;
         markBtn.hidden = true;
         noteBtn.hidden = true;
+        lyricBtn.hidden = true;
         setTitle(pageLabel, 'Ga naar pagina (G)');
       }
 
@@ -1927,6 +1968,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         await engine.load(data, {
           hiddenParts: savedHidden,
           noteEdits: Array.isArray(doc.noteEdits) ? doc.noteEdits : [],
+          lyricEdits: Array.isArray(doc.lyricEdits) ? doc.lyricEdits : [],
           startMeasure: startPos,
           cacheId: scoreId,
         });
@@ -1984,6 +2026,24 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           console.error('[score-view] noot wijzigen niet beschikbaar', e);
           noteEdit = null;
           noteBtn.hidden = true;
+        }
+      }
+      if (!isPdf) {
+        try {
+          lyricEdit = createLyricEdit({ stage, engine, annotations: doc, ink, onChange: markDirty, bar: lyricbar, onDone: () => setLyricMode(false) });
+          lyricEdit.subscribe(updateLyricBtn);
+          // Alleen als de tekst in het bestand terug te vinden is (MusicXML per partij).
+          lyricBtn.hidden = !lyricEdit.available;
+          lyricBtn.disabled = false;
+          if (ink) {
+            ink.subscribe((s) => {
+              if (s && s.tool && lyricEdit && lyricEdit.active) lyricEdit.setActive(false);
+            });
+          }
+        } catch (e) {
+          console.error('[score-view] tekst wijzigen niet beschikbaar', e);
+          lyricEdit = null;
+          lyricBtn.hidden = true;
         }
       }
       engine.on('pagerendered', onPageRendered);
@@ -2075,6 +2135,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       try { if (player) player.destroy(); } catch (e) { console.error(e); }
       player = null;
       try { if (noteEdit) noteEdit.destroy(); } catch (e) { console.error(e); }
+      try { if (lyricEdit) lyricEdit.destroy(); } catch (e) { console.error(e); }
       try { if (symbols) symbols.destroy(); } catch (e) { console.error(e); }
       try { if (ink) ink.destroy(); } catch (e) { console.error(e); }
       try { if (highlight) highlight.destroy(); } catch (e) { console.error(e); }

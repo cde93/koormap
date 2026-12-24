@@ -151,3 +151,46 @@
   .ne-btn { padding: 0 4px; }
   .ne-btn.ne-orig { padding: 0 8px; }
 }
+
+/* ---- tekst wijzigen (lyric-edit.js) ---- */
+
+/* Gewijzigde lettergreep: zelfde kleur als een gewijzigde noot. */
+.score-page g.verse.kb-lyric-edited,
+.score-page g.verse.kb-lyric-edited * {
+  color: var(--ne-color);
+  fill: var(--ne-color);
+}
+
+/* Geselecteerde lettergreep. */
+.score-page g.verse.kb-lyric-sel,
+.score-page g.verse.kb-lyric-sel * {
+  color: #1565c0;
+  fill: #1565c0;
+  text-decoration: underline;
+}
+
+.le-active .score-stage {
+  cursor: text;
+}
+
+.sv-lyricbar .le-input {
+  flex: 1 1 140px;
+  min-width: 90px;
+  max-width: 320px;
+  min-height: 38px;
+  padding: 4px 10px;
+  border: 1px solid var(--sv-bar-border, #c5c9d0);
+  border-radius: 8px;
+  background: #fff;
+  color: #111;
+  font-size: 17px;
+}
+
+.score-view[data-theme="donker"] .sv-lyricbar .le-input {
+  background: #1d2026;
+  color: #f1f1f1;
+}
+
+.sv-lyricbar [hidden] {
+  display: none;
+}
