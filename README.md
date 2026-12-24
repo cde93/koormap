@@ -9,6 +9,12 @@ WebView. Zetwerk door [Verovio](https://www.verovio.org) (WASM). De Kotlin-schil
 opslag in de app-map, de bestandskiezer en "Openen met"/"Delen" voor `.musicxml`, `.mxl`
 en `.xml`. De app vraagt geen internettoegang.
 
+## Licentie
+
+Voor Koormap zelf is nog geen licentie gekozen: de code is openbaar te lezen, maar nog niet vrij
+te hergebruiken. De onderdelen van anderen (Verovio, pdf.js, het lettertype Tinos en de klanken)
+hebben hun eigen licentie; zie [NOTICE.md](NOTICE.md).
+
 ## Webapp testen op de pc
 
 ```powershell

@@ -270,7 +270,7 @@ synchronisatie tussen apparaten, native penlaag.
   adres/gebruiker/wachtwoord in de instellingen. Nog te vragen: NAS alleen thuis bereikbaar
   of ook van buiten (QuickConnect werkt niet voor WebDAV).
 - Alles op een echte tablet testen (pen, vingertik, grote PDF's, opslagvenster naar Drive).
-- Licentie kiezen (Verovio is LGPL, pdf.js Apache 2.0).
+- Licentie kiezen voor de eigen code (onderdelen van anderen: zie NOTICE.md). Nog opengelaten op 24-12-2026; bij mogelijk commercieel gebruik eerder GPL v3 dan MIT.
 - Concerten in de backup: lidmaatschap van aantekeningen die nog op een partituur wachten (backup zonder partituren) gaat niet mee.
 - Lettertype Newsreader (titels) is niet meegeleverd: de app valt terug op het schreeflettertype van het apparaat. Meeleveren kan (OFL-licentie).
 
