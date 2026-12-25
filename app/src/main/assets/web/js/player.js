@@ -139,7 +139,7 @@ export function parseMidi(u) {
   notes.sort((a, b) => a.t - b.t);
   raw.sort((a, b) => a.tick - b.tick);
   sigs.sort((a, b) => a.tick - b.tick);
-  return { notes, firstTrack: used.length ? used[0] : 1, raw: raw.filter((n) => n.dur > 0), tempos, sigs, div };
+  return { notes, ntr, firstTrack: used.length ? used[0] : 1, raw: raw.filter((n) => n.dur > 0), tempos, sigs, div };
 }
 
 // ---- de speler ------------------------------------------------------------------
@@ -258,8 +258,12 @@ export function createPlayer(opts) {
       // partijen: balken met dezelfde partId horen bij elkaar (piano = twee balken, één knop)
       const parts = [];
       const tp = new Map();
+      // Eén spoor per balk, na het tempospoor. Niet afgaan op het eerste spoor mét noten: een
+      // balk die in dit deel zwijgt (solostem) heeft een leeg spoor, en dan schoof alles op.
+      const lead = midi.ntr - staves.length;
+      const firstTrack = lead === 0 || lead === 1 ? lead : midi.firstTrack;
       staves.forEach((s, k) => {
-        const track = midi.firstTrack + k;
+        const track = firstTrack + k;
         const key = s.partId != null ? 'p' + s.partId : 's' + s.staff;
         let i = parts.findIndex((x) => x.key === key);
         if (i < 0) {
