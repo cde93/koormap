@@ -9,8 +9,11 @@
 // ingebouwde klank per noot (aangehouden toon voor stemmen, wegstervende toon voor
 // toetsinstrumenten). Geen geluidsbestanden, dus niets te downloaden.
 //
-// API: createPlayer({ engine, stage, bar, myStaff, onState, hint }) →
-//   { open(), close(), toggle(), stale(), onPageRendered(), destroy(), isOpen, isPlaying }
+// API: createPlayer({ engine, stage, bar, myStaff, onState, hint, … }) →
+//   { open(), close(), toggle(), stale(), onPageRendered(), destroy(), isOpen, isPlaying,
+//     ready(), parts, setLevel(key, level), update(resetLevels) }
+// Klank per partij: opts.partSounds() → { partijsleutel: 'vrouwen' | 'mannen' | 'piano' } gaat
+// voor de herkenning op naam; opts.othersSoft() zet de andere partijen dan de eigen op zacht.
 
 const LOOKAHEAD = 0.25;    // s vooruit inplannen
 const TICK_MS = 40;
@@ -38,6 +41,7 @@ const IC = {
   play: SVG('<path d="M8 5.5v13l11-6.5z"/>'),
   pause: SVG('<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/>'),
   restart: SVG('<path d="M6 5h2.4v14H6zM19 5.5v13L9.5 12z"/>'),
+  mixer: SVG('<path d="M5 3.5h2v6.2H5zM5 14.3h2v6.2H5zM11 3.5h2v2.2h-2zM11 10.3h2v10.2h-2zM17 3.5h2v9.2h-2zM17 17.3h2v3.2h-2z"/><rect x="3.5" y="10.2" width="5" height="3.6" rx="1"/><rect x="9.5" y="6.2" width="5" height="3.6" rx="1"/><rect x="15.5" y="13.2" width="5" height="3.6" rx="1"/>'),
 };
 
 // ---- MIDI lezen ---------------------------------------------------------------
@@ -188,11 +192,17 @@ export function createPlayer(opts) {
   const tempoBtn = h('button', { type: 'button', class: 'sv-btn sv-play-bpm', onclick: () => editTempo() }, '♩');
   const pitchBtn = h('button', { type: 'button', class: 'sv-btn sv-play-pitch', onclick: () => togglePitch() });
   const posEl = h('span', { class: 'sv-play-pos', text: '' });
-  const closeBtn = h('button', { type: 'button', class: 'sv-btn sv-primary', title: 'Afspelen sluiten', onclick: () => close() }, 'Klaar');
+  const mixerBtn = h('button', {
+    type: 'button', class: 'sv-btn sv-icon sv-play-mixer', title: 'Partijen en klank instellen', 'aria-label': 'Partijen en klank instellen',
+    onclick: () => { if (typeof opts.openMixer === 'function') opts.openMixer(mixerBtn); },
+  });
+  mixerBtn.innerHTML = IC.mixer;
+  mixerBtn.hidden = typeof opts.openMixer !== 'function';
+  const closeBtn = h('button', { type: 'button', class: 'sv-btn sv-primary sv-play-close', title: 'Afspelen sluiten', onclick: () => close() }, 'Klaar');
   bar.replaceChildren(
     playBtn, restartBtn,
     h('div', { class: 'sv-play-tempo' }, slower, rateLabel, faster),
-    partsEl, tempoBtn, pitchBtn, posEl, closeBtn);
+    partsEl, tempoBtn, pitchBtn, posEl, mixerBtn, closeBtn);
 
   function drawButtons() {
     playBtn.innerHTML = playing ? IC.pause : IC.play;
@@ -243,7 +253,6 @@ export function createPlayer(opts) {
       if (!d) return false;
       const midi = parseMidi(b64Bytes(d.midi));
       const staves = d.staves || [];
-      const mine = typeof opts.myStaff === 'function' ? opts.myStaff() : null;
       // partijen: balken met dezelfde partId horen bij elkaar (piano = twee balken, één knop)
       const parts = [];
       const tp = new Map();
@@ -254,23 +263,22 @@ export function createPlayer(opts) {
         if (i < 0) {
           const label = String(s.label || ('Balk ' + s.staff)).replace(/\s+\d+$/, (m0) => (s.partId != null ? '' : m0)).trim();
           i = parts.length;
-          parts.push({ key, label: label || 'Partij', decay: DECAY_RE.test(label), level: levels.has(key) ? levels.get(key) : 0, mine: false });
+          parts.push({ key, label: label || 'Partij', autoDecay: DECAY_RE.test(label), decay: false, staves: [], level: 0, mine: false });
         }
-        if (mine != null && s.staff === mine) parts[i].mine = true;
+        parts[i].staves.push(s.staff);
         tp.set(track, i);
       });
       // stemsoort per zangpartij: eerst de naam, anders de gemiddelde toonhoogte
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
-        if (part.decay) continue;
         const l = part.label.toLowerCase();
-        if (/^(s|a|s\d|a\d)$|sop|alt|mez|cant|disc|vrouw|women|treble/.test(l)) part.voice = 'vrouwen';
-        else if (/^(t|b|t\d|b\d)$|ten|bas|bar|man|men/.test(l)) part.voice = 'mannen';
+        if (/^(s|a|s\d|a\d)$|sop|alt|mez|cant|disc|vrouw|women|treble/.test(l)) part.autoVoice = 'vrouwen';
+        else if (/^(t|b|t\d|b\d)$|ten|bas|bar|man|men/.test(l)) part.autoVoice = 'mannen';
         else {
           let sum = 0;
           let cnt = 0;
           for (const n of midi.notes) if (tp.get(n.tr) === i) { sum += n.p; cnt++; }
-          part.voice = cnt && sum / cnt < 61 ? 'mannen' : 'vrouwen';
+          part.autoVoice = cnt && sum / cnt < 61 ? 'mannen' : 'vrouwen';
         }
       }
       // maten in tikken (via het tempo uit het bestand), zodat eigen tempo's alles kunnen omrekenen
@@ -298,6 +306,7 @@ export function createPlayer(opts) {
       }
       const keepTick = data && data.tickOf ? data.tickOf(pos) : null;
       data = { raw: midi.raw, fileTempos: allTempos, sigs: midi.sigs, div: midi.div, notes: midi.notes, measures, parts, end: 0 };
+      setupParts();
       retime();
       if (keepTick != null && !playing) pos = data.secOf(keepTick);
       trackPart = tp;
@@ -309,6 +318,37 @@ export function createPlayer(opts) {
       return true;
     })();
     try { return await loading; } finally { loading = null; }
+  }
+
+  // Eigen partij, klank per partij (eigen keuze gaat voor de herkenning) en beginvolume.
+  function setupParts() {
+    if (!data) return;
+    const mine = typeof opts.myStaff === 'function' ? opts.myStaff() : null;
+    const over = (typeof opts.partSounds === 'function' ? opts.partSounds() : null) || {};
+    for (const part of data.parts) {
+      part.mine = mine != null && part.staves.includes(mine);
+      const k = over[part.key];
+      part.kind = k === 'piano' || k === 'vrouwen' || k === 'mannen' ? k : '';
+      part.auto = part.autoDecay ? 'piano' : part.autoVoice;
+      part.decay = part.kind ? part.kind === 'piano' : part.autoDecay;
+      part.voice = part.kind && part.kind !== 'piano' ? part.kind : part.autoVoice;
+    }
+    const soft = typeof opts.othersSoft === 'function' && !!opts.othersSoft() && data.parts.some((p) => p.mine);
+    for (const part of data.parts) part.level = levels.has(part.key) ? levels.get(part.key) : (soft && !part.mine ? 1 : 0);
+  }
+  // Na een wijziging in het instelvenster: klank, eigen partij en volumes opnieuw toepassen.
+  async function update(resetLevels) {
+    if (resetLevels) levels.clear();
+    soundMode = typeof opts.sound === 'function' ? opts.sound() : 'echt';
+    useSamples = soundMode !== 'toon';
+    if (!data) return;
+    setupParts();
+    if (ctx) buildGains();
+    drawParts();
+    if (ctx && useSamples) {
+      await loadSamples();
+      if (data && data.parts.some((p) => !samples[kindOf(p)])) await loadSamples();
+    }
   }
 
   // ---- tempo: het bestand is de basis; een eigen tempo geldt vanaf zijn maat tot de volgende wisseling ----
@@ -875,6 +915,20 @@ export function createPlayer(opts) {
     close,
     toggle,
     seekAt,
+    /** Gegevens van het stuk klaar (partijen bekend)? → Promise<boolean> */
+    ready() { return !data || dataStale ? load() : Promise.resolve(true); },
+    /** Partijen voor het instelvenster: [{ key, label, auto, kind, level, mine }]. */
+    get parts() { return data ? data.parts.map((p) => ({ key: p.key, label: p.label, auto: p.auto, kind: p.kind, level: p.level, mine: p.mine })) : []; },
+    setLevel(key, level) {
+      if (!data) return;
+      const i = data.parts.findIndex((p) => p.key === key);
+      if (i < 0 || !(level >= 0 && level < LEVELS.length)) return;
+      data.parts[i].level = level;
+      levels.set(key, level);
+      applyLevel(i);
+      drawParts();
+    },
+    update,
     /** Het geladen document is veranderd (indeling, partijen, noten): gegevens opnieuw ophalen. */
     stale() {
       dataStale = true;

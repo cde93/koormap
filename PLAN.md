@@ -320,3 +320,9 @@ voorheen verdwenen ze dan uit beeld en uit het afspelen.
 - De wijzigingen gaan bij het laden het bestand in voordat het gezet wordt (`js/lyric-xml.js`). Na een wijziging staat de nieuwe tekst meteen op de pagina en wordt het stuk op de achtergrond opnieuw gezet.
 - Een wijziging geldt alleen zolang de tekst in het bestand nog de oorspronkelijke is (na "Vervangen door nieuwe versie" kan dat anders zijn; de wijziging blijft dan bewaard maar wordt niet toegepast).
 - Alleen bestaande lettergrepen, alleen MusicXML per partij, niet in PDF. Nog niet: tekst toevoegen of weghalen, koppelstreepjes aanpassen.
+
+## Partijen en klank (mixer in de afspeelbalk)
+
+- Knop met schuifjes in de afspeelbalk opent het venster "Partijen en klank": per partij het volume (voluit, zacht, uit) en de klank (automatisch, vrouwenstem, mannenstem, piano).
+- De herkenning op naam blijft de standaard. Een eigen keuze gaat voor en staat bij het stuk (`partSounds` in de aantekeningen: partijsleutel → `vrouwen` | `mannen` | `piano`); gaat mee in backup en synchronisatie.
+- In hetzelfde venster: mijn partij kiezen (wordt ook onthouden als "mijn stem"), "andere partijen zacht, mijn partij voluit" (instelling `audioOthersSoft`), het volume van "zacht" en de klank van de zangstemmen. Alles werkt meteen.

@@ -1158,3 +1158,27 @@
 .sv-tempo-nudge .sv-btn { flex: 1 1 0; min-width: 0; padding: 0 4px; }
 .sv-tempo-clear { display: block; width: 100%; margin-top: 8px; }
 .score-view.can-orient .sv-row > .sv-more { display: inline-flex; }
+
+/* ---- venster "Partijen en klank" (afspeelbalk) ---- */
+.sv-dialog-wide { width: min(560px, 100%); }
+.sv-mix { padding: 0 6px 8px; }
+.sv-mix-head { margin: 12px 6px 4px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
+.sv-mix-note { margin: 6px; font-size: 14px; opacity: 0.8; }
+.sv-mix-part { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px; border-radius: 8px; }
+.sv-mix-part + .sv-mix-part { border-top: 1px solid var(--sv-bar-border); border-radius: 0; }
+.sv-mix-part.is-mine .sv-mix-name { font-weight: 700; }
+.sv-mix-name { flex: 1 1 140px; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.sv-mix-ctl { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sv-mix-seg { display: flex; flex: none; }
+.sv-mix-seg .sv-btn { min-width: 0; padding: 0 10px; font-size: 14px; border: 1px solid var(--sv-bar-border); border-radius: 0; margin-left: -1px; }
+.sv-mix-seg .sv-btn:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.sv-mix-seg .sv-btn:last-child { border-radius: 0 8px 8px 0; }
+.sv-mix-seg .sv-btn[aria-pressed="true"] { background: var(--sv-btn-active); color: var(--sv-btn-active-ink); border-color: var(--sv-btn-active); position: relative; }
+.sv-select {
+  flex: none; min-height: 44px; max-width: 100%; padding: 0 8px; font: inherit; font-size: 15px;
+  color: var(--sv-bar-ink); background: var(--sv-btn); border: 1px solid var(--sv-bar-border); border-radius: 8px;
+}
+.score-view[data-theme="donker"] .sv-select { color-scheme: dark; }
+.sv-mix-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 48px; padding: 2px 6px; font-size: 16px; }
+.sv-mix-value { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.sv-mix-range { flex: 1 1 160px; max-width: 260px; min-height: 44px; accent-color: var(--sv-accent); }

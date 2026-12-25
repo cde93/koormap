@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS = {
   audio: true, // afspeelknop in de partituur (uit: de speler wordt nooit geladen)
   audioSound: 'echt', // klank bij afspelen: 'echt' (opgenomen piano en koor) of 'toon' (oefentoon)
   audioSoft: 0.3, // volume van een zacht gezette partij bij afspelen (0,05–0,9 van voluit)
+  audioOthersSoft: false, // bij afspelen: de andere partijen dan de eigen beginnen op zacht
   audioPitch: 440, // stemming bij afspelen (a' in Hz) voor stukken zonder eigen keuze: 440 of 415
   hideEmptyStaves: true, // balken die een hele regel leeg zijn weglaten
 };

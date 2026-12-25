@@ -42,7 +42,7 @@ function h(tag, attrs, ...children) {
       else el.setAttribute(k, v === true ? '' : String(v));
     }
   }
-  for (const c of children) {
+  for (const c of children.flat()) {
     if (c == null || c === false) continue;
     el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
   }
@@ -648,6 +648,9 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           hint: penHint,
           sound: () => (settings.audioSound === 'toon' || settings.audioSound === 'satb' ? settings.audioSound : 'echt'),
           softLevel: () => Math.min(0.9, Math.max(0.05, Number(settings.audioSoft) || 0.3)),
+          partSounds,
+          othersSoft: () => settings.audioOthersSoft === true,
+          openMixer,
           tempos: () => (doc && doc.tempos) || {},
           setTempo: (index, bpm) => {
             if (!doc) return;
@@ -681,6 +684,147 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   }
   function onLayoutForPlayer() {
     if (player) player.stale();
+  }
+
+  // ---- venster "Partijen en klank" (knop in de afspeelbalk) ----------------
+  //
+  // Per partij: hoe hard en met welke klank (de herkenning op naam is de standaard, een eigen
+  // keuze gaat voor en wordt bij het stuk bewaard). Daaronder de eigen partij en de algemene
+  // klankinstellingen. Alles werkt meteen; er is geen "Toepassen".
+
+  const KIND_NAMES = { vrouwen: 'Vrouwenstem', mannen: 'Mannenstem', piano: 'Piano (instrument)' };
+  const KIND_AUTO = { vrouwen: 'vrouwenstem', mannen: 'mannenstem', piano: 'piano' };
+
+  function partSounds() {
+    return (doc && doc.partSounds) || {};
+  }
+
+  function setPartSound(key, kind) {
+    if (!doc) return;
+    const m = Object.assign({}, doc.partSounds || {});
+    if (kind) m[key] = kind; else delete m[key];
+    if (Object.keys(m).length) doc.partSounds = m; else delete doc.partSounds;
+    markDirty();
+  }
+
+  async function openMixer() {
+    closePopover();
+    if (!player || !engine || isPdf || !ready) return;
+    closePartsDialog();
+    const returnFocus = document.activeElement;
+    try { await player.ready(); } catch (e) { /* de lijst blijft dan leeg */ }
+    if (destroyed || !player || partsDlg) return;
+
+    const saveSetting = (patch) => {
+      Object.assign(settings, patch);
+      storage.saveSettings(patch).catch((e) => console.error('[score-view] instelling bewaren mislukt', e));
+    };
+    const apply = (reset) => { Promise.resolve(player.update(reset)).catch((e) => console.error(e)).then(() => { if (partsDlg === dlg) drawParts(); }); };
+    const titleId = 'sv-dlg-title-' + Math.random().toString(36).slice(2, 8);
+    const partsBox = h('div', { class: 'sv-mix-parts' });
+    const body = h('div', { class: 'sv-dlg-list sv-mix' });
+
+    function seg(label, options, current, onPick) {
+      return h('div', { class: 'sv-mix-seg', role: 'group', 'aria-label': label }, options.map(([value, text, title]) => {
+        const b = btn(text, title || text, () => onPick(value));
+        b.setAttribute('aria-pressed', value === current ? 'true' : 'false');
+        return b;
+      }));
+    }
+
+    function drawParts() {
+      const parts = player ? player.parts : [];
+      partsBox.textContent = '';
+      if (!parts.length) {
+        partsBox.append(h('p', { class: 'sv-mix-note', text: 'Het stuk wordt nog voorbereid. Sluit dit venster en probeer het zo nog eens.' }));
+        return;
+      }
+      for (const p of parts) {
+        const sel = h('select', { class: 'sv-select', 'aria-label': 'Klank van ' + p.label, title: 'Klank van ' + p.label });
+        sel.append(h('option', { value: '', text: 'Automatisch: ' + (KIND_AUTO[p.auto] || 'stem') }));
+        for (const k of Object.keys(KIND_NAMES)) sel.append(h('option', { value: k, text: KIND_NAMES[k] }));
+        sel.value = p.kind || '';
+        sel.addEventListener('change', () => { setPartSound(p.key, sel.value); apply(false); });
+        partsBox.append(h('div', { class: 'sv-mix-part' + (p.mine ? ' is-mine' : '') },
+          h('div', { class: 'sv-mix-name', text: p.label + (p.mine ? ' (mijn partij)' : '') }),
+          h('div', { class: 'sv-mix-ctl' },
+            seg('Volume van ' + p.label, [[0, 'Voluit'], [1, 'Zacht'], [2, 'Uit']], p.level, (v) => { player.setLevel(p.key, v); drawParts(); }),
+            sel)));
+      }
+    }
+
+    function drawRest() {
+      const rest = [];
+      // eigen partij
+      if (highlight) {
+        const staves = getStaves().filter((s) => !s.hidden);
+        const my = highlight.myPart;
+        const mine = h('select', { class: 'sv-select', id: titleId + '-mine' });
+        mine.append(h('option', { value: '', text: 'Geen' }));
+        for (const s of staves) mine.append(h('option', { value: String(s.staff), text: s.label }));
+        mine.value = my != null && staves.some((s) => s.staff === my) ? String(my) : '';
+        mine.addEventListener('change', () => {
+          const n = mine.value === '' ? null : Number(mine.value);
+          highlight.setMyPart(n);
+          const st = staves.find((s) => s.staff === n);
+          if (st) {
+            if (!highlight.dimOthers) highlight.setDimOthers(true);
+            if (st.label !== settings.myVoice) saveSetting({ myVoice: st.label });
+          }
+          updatePartBtn();
+          apply(true);
+        });
+        const soft = settings.audioOthersSoft === true;
+        const softRow = h('button', { type: 'button', class: 'sv-dlg-row', role: 'checkbox', 'aria-checked': soft ? 'true' : 'false' },
+          h('span', { class: 'sv-checkbox' + (soft ? ' is-on' : ''), html: soft ? icon('check') : '' }),
+          h('span', { class: 'sv-pop-label', text: 'Andere partijen zacht, mijn partij voluit' }));
+        softRow.addEventListener('click', () => { saveSetting({ audioOthersSoft: !soft }); apply(true); redrawRest(); });
+        rest.push(
+          h('div', { class: 'sv-mix-head', text: 'Mijn partij' }),
+          h('label', { class: 'sv-mix-row', for: titleId + '-mine' }, h('span', { text: 'Ik zing' }), mine),
+          softRow);
+      }
+      // klank
+      const pct = Math.round(Math.min(0.9, Math.max(0.05, Number(settings.audioSoft) || 0.3)) * 100);
+      const out = h('span', { class: 'sv-mix-value', text: pct + '%' });
+      const range = h('input', { type: 'range', min: '5', max: '90', step: '5', value: String(pct), class: 'sv-mix-range', id: titleId + '-soft' });
+      let timer = null;
+      range.addEventListener('input', () => {
+        out.textContent = range.value + '%';
+        settings.audioSoft = Number(range.value) / 100;
+        if (player) player.update(false);
+        clearTimeout(timer);
+        timer = setTimeout(() => saveSetting({ audioSoft: Number(range.value) / 100 }), 300);
+      });
+      const snd = settings.audioSound === 'toon' || settings.audioSound === 'satb' ? settings.audioSound : 'echt';
+      rest.push(
+        h('div', { class: 'sv-mix-head', text: 'Klank' }),
+        h('label', { class: 'sv-mix-row', for: titleId + '-soft' }, h('span', {}, 'Volume van “zacht” ', out), range),
+        h('div', { class: 'sv-mix-row' }, h('span', { text: 'Zangstemmen' }),
+          seg('Klank van de zangstemmen', [
+            ['echt', 'Koor', 'Alle zangstemmen als één koor'],
+            ['satb', 'Vrouwen en mannen', 'Vrouwen- en mannenstemmen met een eigen koorklank'],
+            ['toon', 'Toon', 'Alles als eenvoudige oefentoon'],
+          ], snd, (v) => { saveSetting({ audioSound: v }); apply(false); redrawRest(); })));
+      return rest;
+    }
+
+    const restBox = h('div', { class: 'sv-mix-rest' });
+    function redrawRest() { restBox.replaceChildren(...drawRest()); }
+
+    body.append(h('div', { class: 'sv-mix-head', text: 'Partijen' }), partsBox, restBox);
+    const panel = h('div', { class: 'sv-dialog sv-dialog-wide', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
+      h('div', { class: 'sv-dlg-head' }, h('h2', { class: 'sv-dlg-title', id: titleId, text: 'Partijen en klank' })),
+      body,
+      h('div', { class: 'sv-dlg-foot' }, btn('Sluiten', 'Venster sluiten', () => closePartsDialog(), 'sv-primary')));
+    const backdrop = h('div', { class: 'sv-dialog-backdrop', 'data-ink-ignore': '' }, panel);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closePartsDialog(); });
+    backdrop.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const dlg = { el: backdrop, busy: false, cancel: () => closePartsDialog(), returnFocus };
+    partsDlg = dlg;
+    el.appendChild(backdrop);
+    drawParts();
+    redrawRest();
   }
 
   function setMarkMode(on) {
