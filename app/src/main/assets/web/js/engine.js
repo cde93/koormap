@@ -2755,8 +2755,11 @@ class Engine {
       if (!d || !d.midi || this._doc !== doc || d.key !== doc.key) return null;
       if (d.all) {
         // maten in volgorde; klopt het aantal niet met wat in beeld staat, dan alleen de zichtbare
-        if (!Array.isArray(d.order) || d.order.length !== this.measureCount) return all ? this.getAudioData() : null;
-        return { midi: d.midi, measures: d.order.map((t, index) => ({ index, t })), tempos: [], staves: this.getStaves() };
+        if (!Array.isArray(d.order) || d.count !== this.measureCount) {
+          console.warn('[engine] verborgen partijen laten meespelen: ' + (d.count || 0) + ' maten in het geluid, ' + this.measureCount + ' in beeld; alleen de zichtbare klinken');
+          return all ? this.getAudioData() : null;
+        }
+        return { midi: d.midi, measures: d.order.map(([index, t]) => ({ index, t })), tempos: [], staves: this.getStaves() };
       }
       const measures = [];
       for (const [id, t] of d.measures || []) {

@@ -1682,7 +1682,10 @@ function doAudio(m) {
   }
   // Verborgen partijen laten meespelen: het hele bestand (met alle partijen) apart inlezen, alleen
   // voor het geluid. Wat in beeld staat blijft ongemoeid. De maten gaan in volgorde terug
-  // (`order`), want de id's van dit tweede document zijn andere dan die in beeld.
+  // (`order`: [rangnummer van de maat in het stuk, tijd]), want de id's van dit tweede document zijn
+  // andere dan die in beeld. Het rangnummer komt uit de volgorde van de maten in dit document.
+  // Bij herhalingen speelt Verovio kopieën met nieuwe id's: die tellen (net als bij het gewone
+  // afspelen) niet mee voor de plek in beeld.
   if (m.all && cur.hk && cur.hk !== 'dom:' && src != null && cur.srcKey === srcKey) {
     let tk2 = null;
     try {
@@ -1690,12 +1693,20 @@ function doAudio(m) {
       tk2 = new self.verovio.toolkit();
       tk2.setOptions({ breaks: 'none', pageWidth: 60000, pageHeight: 60000, adjustPageHeight: false, footer: 'none', header: 'none' });
       if (!tk2.loadData(src)) throw new Error('niet te lezen');
+      const rank = new Map();
+      const reId = /<measure\b[^>]*?\sxml:id="([^"]+)"/g;
+      const mei2 = tk2.getMEI({ scoreBased: true }) || '';
+      for (let mm = reId.exec(mei2); mm; mm = reId.exec(mei2)) if (!rank.has(mm[1])) rank.set(mm[1], rank.size);
       const midi = tk2.renderToMIDI();
       const map = tk2.renderToTimemap({ includeMeasures: true, includeRests: false }) || [];
       const order = [];
-      for (const ev of map) if (ev && ev.measureOn) order.push(Number(ev.tstamp) || 0);
+      for (const ev of map) {
+        if (!ev || !ev.measureOn) continue;
+        const r = rank.get(String(ev.measureOn));
+        if (r != null) order.push([r, Number(ev.tstamp) || 0]);
+      }
       console.info('[verovio-worker] afspeelgegevens met verborgen partijen klaar na ' + (Date.now() - t0) + ' ms');
-      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, all: true } });
+      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, count: rank.size, all: true } });
       return;
     } catch (e) {
       if (isFatal(e)) { post({ id: m.id, type: 'error', error: errText(e), fatal: true }); return; }
