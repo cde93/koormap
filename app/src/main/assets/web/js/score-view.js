@@ -29,6 +29,11 @@ const THEME_ICON = { licht: 'sun', sepia: 'paper', donker: 'moon' };
 const SAVE_DELAY = 1500;
 const RESIZE_DELAY = 250;
 const ZOOM_DELAY = 200;
+// Instelling: zoveel maten van het eind van een bladzijde staan ook bovenaan de volgende.
+function overlapOf(s) {
+  const n = Math.round(Number(s && s.pageOverlap));
+  return Number.isFinite(n) ? Math.max(0, Math.min(4, n)) : 1;
+}
 // Wisselen van stuk: stond de afspeelbalk open, dan gaat die in het volgende stuk weer open.
 let carryPlayer = false;
 
@@ -2145,7 +2150,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       if (destroyed) { try { engine.destroy(); } catch (e) { /* negeren */ } return; }
       if (!active && !isPdf && engine.threaded === false) throw new Error('Klaarzetten kan niet zonder worker.');
       lastSize = availableSize();
-      callEngine(() => engine.setLayout({ width: lastSize.w, height: lastSize.h, zoom, condense: settings.hideEmptyStaves !== false }));
+      callEngine(() => engine.setLayout({ width: lastSize.w, height: lastSize.h, zoom, condense: settings.hideEmptyStaves !== false, overlap: overlapOf(settings) }));
 
       showLoading(isPdf ? 'Pagina’s voorbereiden…' : 'Partituur zetten…');
       if (isPdf) await engine.load(data);

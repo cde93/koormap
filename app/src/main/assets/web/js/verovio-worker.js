@@ -1100,7 +1100,7 @@ function init() {
 }
 
 // Toonhoogtewijzigingen op het geladen document (zie makeNoteEditor).
-const ne = makeNoteEditor(() => tk);
+let ne = makeNoteEditor(() => tk);
 
 // Lege balken per regel weglaten. Verovio doet dat alleen als de <scoreDef> optimize="true"
 // heeft, en dat is vanuit MusicXML niet te zetten. Daarom: het geladen stuk als MEI
@@ -1456,15 +1456,19 @@ function dropSourceBreaks(xml) {
 function scanDoc(pageCount, ctx) {
   const c = ctx || {};
   let mei = '';
-  try {
-    mei = tk.getMEI({ pageNo: 0, scoreBased: true });
-  } catch (e) {
-    if (isFatal(e)) throw e;
-    mei = '';
+  if (typeof c.mei === 'string') mei = c.mei;
+  else {
+    try {
+      mei = tk.getMEI({ pageNo: 0, scoreBased: true });
+    } catch (e) {
+      if (isFatal(e)) throw e;
+      mei = '';
+    }
   }
   const r = scanMei(mei);
   let table = null;
-  if (r.ids.length) {
+  if (c.table) table = c.table;
+  else if (r.ids.length) {
     table = pagesFromPb(r, pageCount);
     if (!table) {
       const t0 = Date.now();
@@ -1488,7 +1492,7 @@ function scanDoc(pageCount, ctx) {
     staffDefCount: r.staffDefNs.length,
     full: !!c.full,
     keep: !!c.keep,
-    pageOf: (i) => (pages && i >= 0 && i < pages.length ? pages[i] : 0),
+    pageOf: c.pageOf || ((i) => (pages && i >= 0 && i < pages.length ? pages[i] : 0)),
   });
   ne.setDesired(desiredEdits);
   mei = null;
@@ -1513,13 +1517,488 @@ function pageOfLocal(data, index) {
 
 // Rendert een pagina; toonhoogtewijzigingen op die pagina worden eerst toegepast.
 function render(page) {
-  return dedupeTempo(ne.render(page));
+  const o = cur.ov;
+  if (!o) return dedupeTempo(ne.render(page));
+  const k = clamp(page | 0 || 1, 1, o.P);
+  const svg = dedupeTempo((o.unit[k] ? neB : neA).render(o.native[k]));
+  if (!o.seen.has(k)) {
+    o.seen.add(k);
+    const over = ovExcess(svg);
+    if (over > OV_TOLERANCE && !o.debug && !o.tall[k] && cur.phase === 'full') {
+      o.bad = k;
+      console.warn('[verovio-worker] overlap: bladzijde ' + k + ' komt ' + over + ' eenheden onder de rand');
+    }
+  }
+  return ovDim(svg, o, k);
+}
+
+// Toegepaste toonhoogtewijzigingen (bij overlappende bladzijden: van beide delen).
+function allMarks() {
+  if (!ne.ready) return [];
+  const a = ne.marks();
+  if (!cur.ov || !neB.ready) return a;
+  const seen = new Set(a.map((x) => x.id));
+  for (const x of neB.marks()) if (!seen.has(x.id)) a.push(x);
+  return a;
 }
 
 function postData(type, id, data) {
-  data.noteMarks = ne.ready ? ne.marks() : [];
+  data.noteMarks = allMarks();
   const tr = data.pageTable && data.pageTable.buffer ? [data.pageTable.buffer] : [];
   post({ id, type, data }, tr);
+}
+
+// ---- overlappende bladzijden ("om het hoekje kijken") ----------------------------
+// De laatste maat(en) van een bladzijde staan ook bovenaan de volgende. Het stuk zelf blijft
+// ongewijzigd: het wordt twee keer geladen (A = oneven bladzijden, B = even), elk met eigen
+// opgelegde regel- en bladzijdewissels. Zo zet Verovio elke bladzijde gewoon uit het hele stuk
+// (overbindingen, sleutels en voortekens kloppen vanzelf) en zijn de id's in beide gelijk.
+// Wat er op een bladzijde past, wordt per bladzijde gemeten met een venster van maten in een
+// derde toolkit (zelfde weg als de voorvertoning). Lukt of klopt er iets niet, dan valt de
+// opdracht terug op de gewone indeling.
+let tkB = null;
+let tkS = null;
+const ovProf = { slice: 0, load: 0, n: 0 };
+let ovDbg = [];
+const neA = ne;
+const neB = makeNoteEditor(() => tkB);
+const neS = makeNoteEditor(() => tkS);
+
+function withUnit(t, editor, fn) {
+  const keepTk = tk;
+  const keepNe = ne;
+  const keepTempos = loadedTempos;
+  tk = t;
+  ne = editor;
+  try {
+    return fn();
+  } finally {
+    tk = keepTk;
+    ne = keepNe;
+    loadedTempos = keepTempos;
+  }
+}
+
+function ovDrop() {
+  for (const t of [tkB, tkS]) {
+    try { if (t && typeof t.destroy === 'function') t.destroy(); } catch (e) { /* negeren */ }
+  }
+  tkB = null;
+  tkS = null;
+}
+
+// Venster van maten zetten in de meet-toolkit. Zelfde uitkomst als loadInto, maar de eerste
+// keer inlezen gebeurt zonder indelen (alleen nodig om lege balken te kunnen weglaten).
+function ovLoadWindow(xml, options) {
+  const condense = !!(options && options.condense && options.condense !== 'none');
+  try {
+    if (!condense) {
+      tkS.setOptions(options);
+      return tkS.loadData(xml) ? tkS.getPageCount() | 0 : 0;
+    }
+    tkS.setOptions(Object.assign({}, options, { breaks: 'none' }));
+    if (!tkS.loadData(xml)) return 0;
+    let mei = tkS.getMEI({ scoreBased: true }) || '';
+    const at = mei.indexOf('<scoreDef');
+    if (at >= 0 && !/\soptimize\s*=/.test(mei.slice(at, mei.indexOf('>', at)))) {
+      mei = relaxForCondense(mei.slice(0, at + 9) + ' optimize="true"' + mei.slice(at + 9)).mei;
+    }
+    tkS.setOptions(options);
+    return tkS.loadData(mei) ? tkS.getPageCount() | 0 : 0;
+  } catch (e) {
+    if (isFatal(e)) throw e;
+    return 0;
+  }
+}
+
+// Eerste bladzijde van het stuk vanaf maat `a`: { n1: aantal maten, sys: [regelbegin t.o.v. a] }.
+function ovProbe(xml, a, total, options, guess) {
+  let w = Math.max(8, guess | 0);
+  for (let tries = 0; tries < 6; tries++) {
+    const ta = Date.now();
+    const sl = sliceMusicXml(xml, a, w, null);
+    if (!sl || sl.total !== total) return null;
+    const tb = Date.now();
+    const count = ovLoadWindow(sl.xml, options);
+    if (!count) return null;
+    ovProf.slice += tb - ta; ovProf.load += Date.now() - tb; ovProf.n++;
+    const atEnd = sl.end >= sl.total;
+    if (count < 2 && !atEnd) { w *= 2; continue; }
+    let mei = '';
+    try { mei = tkS.getMEI({ scoreBased: false }); } catch (e) { if (isFatal(e)) throw e; return null; }
+    const re = /<(system|page|measure)(?=[\s>\/])/g;
+    const sys = [];
+    let pages = 0;
+    let i = 0;
+    let newSys = false;
+    let m;
+    while ((m = re.exec(mei))) {
+      if (m[1] === 'page') { if (++pages > 1) break; }
+      else if (m[1] === 'system') newSys = true;
+      else {
+        if (newSys && i > 0) sys.push(i);
+        newSys = false;
+        i++;
+      }
+    }
+    if (i < 1 || i > sl.end - sl.start) return null;
+    // één bladzijde in het venster terwijl het stuk verder gaat: kan niet (zie hierboven)
+    if (count < 2 && i !== sl.end - sl.start) return null;
+    let over = 0;
+    let dbg = '';
+    try { const sv = tkS.renderToSVG(1, false); over = ovExcess(sv); dbg = ovShape(sv) + ' over ' + over; } catch (e) { if (isFatal(e)) throw e; return null; }
+    return { n1: i, sys, over, dbg, window: sl.end - sl.start };
+  }
+  return null;
+}
+
+// Bladzijden bepalen: { n, total, starts, ends, sys, tall } of null (één bladzijde, of niet te
+// meten). tall[k]: de bladzijde past ook bij het meten niet op het scherm (een regel die op
+// zichzelf te hoog is; in de gewone indeling net zo).
+async function ovMeasure(job, xml, total, N, superseded) {
+  const starts = [];
+  const ends = [];
+  const sys = [];
+  const tall = [];
+  let a = 0;
+  let guess = 24;
+  for (let guard = 0; guard < 4000; guard++) {
+    let pr = ovProbe(xml, a, total, job.options, guess);
+    if (!pr) return null;
+    const prevEnd = ends.length ? ends[ends.length - 1] : -1;
+    if (a <= prevEnd && (a + pr.n1 - 1 <= prevEnd || pr.over > OV_TOLERANCE)) {
+      // Met de herhaalde maat(en) past er niets nieuws bij, of de bladzijde wordt te hoog: dan
+      // deze bladzijde zonder herhaling. Is hij zonder herhaling ook te hoog, dan ligt het niet
+      // aan de herhaling en blijft die staan.
+      const alt = ovProbe(xml, prevEnd + 1, total, job.options, guess);
+      if (!alt) return null;
+      if (a + pr.n1 - 1 <= prevEnd || alt.over <= OV_TOLERANCE) {
+        a = prevEnd + 1;
+        pr = alt;
+      }
+    }
+    const e = a + pr.n1 - 1;
+    starts.push(a);
+    ends.push(e);
+    sys.push(pr.sys.map((s) => a + s));
+    tall.push(pr.over > OV_TOLERANCE ? 1 : 0);
+    ovDbg.push(pr.dbg);
+    if (e >= total - 1) break;
+    guess = Math.ceil(pr.n1 * 1.5) + 2;
+    const k = starts.length - 1;
+    // Hooguit een kwart van de bladzijde herhalen (op een bladzijde met drie maten dus niets:
+    // anders verdubbelt het aantal bladzijden bijna). Verder: minstens één nieuwe maat per
+    // bladzijde, en nooit drie bladzijden met dezelfde maat.
+    const rep = Math.min(N, Math.floor(pr.n1 / OV_SHARE));
+    a = Math.max(a + 1, e - rep + 1, k >= 1 ? ends[k - 1] + 1 : 0);
+    if (guard % 2 === 1) {
+      await pause();
+      if (superseded()) return 'superseded';
+    }
+  }
+  if (starts.length < 2 || ends[ends.length - 1] !== total - 1) return null;
+  return { n: N, total, starts, ends, sys, tall };
+}
+
+function ovValid(c, total, N) {
+  if (!c || c.n !== N || c.total !== total) return false;
+  const { starts, ends, sys, tall } = c;
+  if (!Array.isArray(starts) || !Array.isArray(ends) || !Array.isArray(sys) || !Array.isArray(tall)) return false;
+  const P = starts.length;
+  if (P < 2 || ends.length !== P || sys.length !== P || tall.length !== P || starts[0] !== 0 || ends[P - 1] !== total - 1) return false;
+  for (let k = 0; k < P; k++) {
+    if (!(ends[k] >= starts[k])) return false;
+    if (k > 0 && !(starts[k] > starts[k - 1] && starts[k] <= ends[k - 1] + 1 && ends[k] > ends[k - 1])) return false;
+    if (k > 1 && !(starts[k] > ends[k - 2])) return false;
+    if (!Array.isArray(sys[k])) return false;
+    let prev = starts[k];
+    for (const s of sys[k]) { if (!(s > prev && s <= ends[k])) return false; prev = s; }
+  }
+  return true;
+}
+
+// MEI met opgelegde wissels voor toolkit `unit` (0 = A: bladzijden 1, 3, …; 1 = B: 2, 4, …).
+// → { mei, nat: Int32Array (maat → bladzijde in die toolkit), pages }
+function ovDoc(mei, marks, layout, unit) {
+  const n = layout.total;
+  const tok = new Uint8Array(n); // 1 = regel, 2 = bladzijde
+  const P = layout.starts.length;
+  for (let k = unit; k < P; k += 2) {
+    if (layout.starts[k] > 0) tok[layout.starts[k]] = 2;
+    for (const s of layout.sys[k]) if (!tok[s]) tok[s] = 1;
+    const f = layout.ends[k] + 1;
+    if (f < n) tok[f] = 2; // tussenstuk (wordt nooit getoond)
+  }
+  const nat = new Int32Array(n);
+  const out = [];
+  let pos = 0;
+  let page = 1;
+  for (let i = 0; i < n; i++) {
+    if (tok[i]) {
+      out.push(mei.slice(pos, marks[i]), tok[i] === 2 ? '<pb/>' : '<sb/>');
+      pos = marks[i];
+      if (tok[i] === 2) page++;
+    }
+    nat[i] = page;
+  }
+  out.push(mei.slice(pos));
+  return { mei: out.join(''), nat, pages: page };
+}
+
+// Laadt het stuk met overlappende bladzijden. → gegevens voor 'done', 'superseded', of null
+// (gewone indeling gebruiken).
+async function ovBuild(job, xml, hk, superseded) {
+  const N = clamp(job.overlap | 0, 1, 8);
+  const t0 = Date.now();
+  const head = sliceMusicXml(xml, 0, 1, null);
+  if (!head || head.total < 2) return null;
+  const total = head.total;
+  if (!tkS) tkS = new self.verovio.toolkit();
+  if (!tkB) tkB = new self.verovio.toolkit();
+  ovProf.slice = ovProf.load = ovProf.n = 0;
+  ovDbg = [];
+  let layout = ovValid(job.ovCache, total, N) ? job.ovCache : null;
+  const cached = !!layout;
+  if (!layout) {
+    layout = await ovMeasure(job, xml, total, N, superseded);
+    if (layout === 'superseded') return layout;
+    if (!layout) return null;
+  }
+  const t1 = Date.now();
+  // het hele stuk één keer inlezen (zonder indelen) voor de MEI met vaste id's
+  cur = { key: ++docKey, phase: 'ovbuild', srcKey, hk };
+  ne = neA;
+  ne.invalidate();
+  neB.invalidate();
+  tk.setOptions(Object.assign({}, job.options, { breaks: 'none' }));
+  let ok = false;
+  try { ok = tk.loadData(dropSourceBreaks(xml)); } catch (e) { if (isFatal(e)) throw e; ok = false; }
+  if (!ok) return null;
+  let mei = tk.getMEI({ scoreBased: true }) || '';
+  mei = mei.replace(/<(?:pb|sb)\b[^>]*\/>/g, '');
+  let tempos = [];
+  if (job.options && job.options.condense && job.options.condense !== 'none') {
+    const at = mei.indexOf('<scoreDef');
+    if (at >= 0 && !/\soptimize\s*=/.test(mei.slice(at, mei.indexOf('>', at)))) {
+      const rx = relaxForCondense(mei.slice(0, at + 9) + ' optimize="true"' + mei.slice(at + 9));
+      mei = rx.mei;
+      tempos = rx.tempos;
+    }
+  }
+  const marks = [];
+  const reM = /<measure(?=[\s>\/])/g;
+  for (let m = reM.exec(mei); m; m = reM.exec(mei)) marks.push(m.index);
+  if (marks.length !== total) {
+    console.warn('[verovio-worker] overlap: ' + marks.length + ' maten in de MEI, ' + total + ' in het bestand');
+    return null;
+  }
+  await pause();
+  if (superseded()) return 'superseded';
+  const t2 = Date.now();
+  const enc = Object.assign({}, job.options, { breaks: 'encoded' });
+  const units = [tk, tkB];
+  let tSet = 0;
+  let tCheck = 0;
+  let rounds = 0;
+  let data = null;
+  let first = {};
+  for (;;) {
+    if (!ovValid(layout, total, N)) { console.warn('[verovio-worker] overlap: gemeten indeling klopt niet'); return null; }
+    const ts = Date.now();
+    const P = layout.starts.length;
+    const docs = [ovDoc(mei, marks, layout, 0), ovDoc(mei, marks, layout, 1)];
+    for (let u = 0; u < 2; u++) {
+      units[u].setOptions(enc);
+      let good = false;
+      try { good = units[u].loadData(docs[u].mei); } catch (e) { if (isFatal(e)) throw e; good = false; }
+      if (!good || (units[u].getPageCount() | 0) !== docs[u].pages) {
+        console.warn('[verovio-worker] overlap: laden van deel ' + (u ? 'B' : 'A') + ' gaf een andere bladzijdetelling');
+        return null;
+      }
+      await pause();
+      if (superseded()) return 'superseded';
+    }
+    loadedTempos = tempos;
+    // tabellen: het document van A, met de getoonde bladzijden als paginatabel
+    const table = new Int32Array(total);
+    const unit = [0];
+    const native = [0];
+    const disp = [new Map(), new Map()];
+    for (let k = 0; k < P; k++) {
+      const u = k % 2;
+      const np = docs[u].nat[layout.starts[k]];
+      unit.push(u);
+      native.push(np);
+      disp[u].set(np, k + 1);
+      const to = k + 1 < P ? layout.starts[k + 1] : total;
+      for (let i = layout.starts[k]; i < to; i++) table[i] = k + 1;
+    }
+    const natA = docs[0].nat;
+    const natB = docs[1].nat;
+    ne = neA;
+    ne.invalidate();
+    neB.invalidate();
+    data = scanDoc(P, { offset: 0, full: true, staffMap: job.staffMap, mei: docs[0].mei, table, pageOf: (i) => (i >= 0 && i < total ? natA[i] : 0) });
+    if (data.measureIds.length !== total) return null;
+    // controle: elke getoonde bladzijde bevat in zijn toolkit precies de bedoelde maten
+    for (let k = 0; k < P; k++) {
+      const t = units[k % 2];
+      const want = native[k + 1];
+      const a = layout.starts[k];
+      const e = layout.ends[k];
+      const pa = t.getPageWithElement(data.measureIds[a]) | 0;
+      const pe = t.getPageWithElement(data.measureIds[e]) | 0;
+      const pb = a > 0 ? t.getPageWithElement(data.measureIds[a - 1]) | 0 : 0;
+      const pn = e + 1 < total ? t.getPageWithElement(data.measureIds[e + 1]) | 0 : 0;
+      if (pa !== want || pe !== want || pb === want || pn === want) {
+        console.warn('[verovio-worker] overlap: bladzijde ' + (k + 1) + ' bevat niet de bedoelde maten');
+        return null;
+      }
+    }
+    neB.reset({
+      mei: docs[1].mei,
+      offset: 0,
+      count: total,
+      staffMap: job.staffMap || null,
+      staffDefCount: data.staffDefNs.length,
+      full: true,
+      keep: false,
+      pageOf: (i) => (i >= 0 && i < total ? natB[i] : 0),
+    });
+    neB.setDesired(desiredEdits);
+    const tall = [false];
+    for (let k = 0; k < P; k++) tall.push(!!layout.tall[k]);
+    cur = {
+      key: cur.key, phase: 'ovbuild', srcKey, hk,
+      ov: { n: N, P, starts: layout.starts, ends: layout.ends, unit, native, disp, ids: data.measureIds, tall, debug: !!job.ovDebug, seen: new Set() },
+    };
+    tSet += Date.now() - ts;
+    if (cached) break;
+    // Nieuw gemeten indeling: elke bladzijde één keer zetten en nakijken of alles erop past.
+    // Bij het meten paste hij (anders staat hij als 'te hoog' genoteerd, en dat is in de gewone
+    // indeling net zo); past hij in het hele stuk niet, dan klopt de meting niet: gewone indeling.
+    const tc = Date.now();
+    first = {};
+    const bad = [];
+    for (let k = 1; k <= P; k++) {
+      const svg = render(k);
+      const over = ovExcess(svg);
+      if (over > OV_TOLERANCE && !tall[k] && !job.ovDebug) {
+        bad.push(k);
+        if (bad.length <= 3) console.info('[verovio-worker] overlap: blz ' + k + ' (maten ' + (layout.starts[k - 1] + 1) + '–' + (layout.ends[k - 1] + 1) + ') valt in het hele stuk ' + over + ' eenheden te hoog uit (gemeten ' + ovDbg[k - 1] + ', gezet ' + ovShape(svg) + ')');
+      } else if (k <= 2) first[k] = svg;
+      if (k % 3 === 0) {
+        await pause();
+        if (superseded()) return 'superseded';
+      }
+    }
+    tCheck += Date.now() - tc;
+    if (!bad.length) break;
+    cur = { key: cur.key, phase: 'ovbuild', srcKey, hk };
+    if (++rounds > 3) {
+      console.warn('[verovio-worker] overlap: bladzijden blijven te hoog; gewone indeling');
+      return null;
+    }
+    layout = ovSplit(layout, bad);
+    ovDbg = [];
+  }
+  mei = null;
+  cur = Object.assign({}, cur, { phase: 'full' });
+  data.key = cur.key;
+  data.ov = { n: N, total, starts: layout.starts, ends: layout.ends, sys: layout.sys, tall: layout.tall };
+  const p = pageOfLocal(data, job.anchor);
+  data.svgs = { [p]: first[p] || render(p) };
+  const heap = Math.round(self.verovio.module.HEAPU8.length / 1048576);
+  data.ovTimes = { measure: t1 - t0, read: t2 - t1, set: tSet, check: tCheck, total: Date.now() - t0, cached, heapMB: heap, probes: ovProf.n, rounds };
+  console.info('[verovio-worker] overlap ' + N + ' (' + total + ' maten, ' + layout.starts.length + ' bladzijden' + (cached ? ', indeling onthouden' : ', ' + ovProf.n + ' metingen') +
+    '): meten ' + (t1 - t0) + ' ms, inlezen ' + (t2 - t1) + ' ms, twee keer zetten ' + tSet + ' ms' + (cached ? '' : ', nakijken ' + tCheck + ' ms') +
+    ', totaal ' + (Date.now() - t0) + ' ms; geheugen ' + heap + ' MB');
+  return data;
+}
+
+// Bladzijden die in het hele stuk hoger uitvallen dan bij het meten (Verovio houdt over het
+// hele stuk rekening met o.a. tekstregels): de laatste regel van zo'n bladzijde gaat eraf. Die
+// regel komt op een eigen bladzijde, tenzij de volgende bladzijde hem al helemaal bevat. De
+// bladzijden erna blijven zoals ze waren, dus er hoeft niet opnieuw gemeten te worden.
+function ovSplit(layout, bad) {
+  const set = new Set(bad);
+  const out = { n: layout.n, total: layout.total, starts: [], ends: [], sys: [], tall: [] };
+  const P = layout.starts.length;
+  // een bladzijde die niets nieuws meer toevoegt (alles staat al op de vorige) vervalt
+  const push = (a, e, sys, tall) => {
+    if (out.ends.length && e <= out.ends[out.ends.length - 1]) return;
+    out.starts.push(a); out.ends.push(e); out.sys.push(sys); out.tall.push(tall);
+  };
+  for (let i = 0; i < P; i++) {
+    const a = layout.starts[i];
+    const e = layout.ends[i];
+    const sys = layout.sys[i];
+    if (!set.has(i + 1)) { push(a, e, sys, layout.tall[i]); continue; }
+    if (!sys.length) { push(a, e, sys, 1); continue; } // één regel: valt niet te verkleinen
+    const s = sys[sys.length - 1];
+    push(a, s - 1, sys.slice(0, -1), 0);
+    const next = i + 1 < P ? layout.starts[i + 1] : Infinity;
+    if (next > s) push(s, e, [], 1);
+  }
+  return out;
+}
+
+// (proef) Vorm van een gezette bladzijde: per regel het aantal maten en balken.
+function ovShape(svg) {
+  const parts = svg.split('class="system"').slice(1);
+  return parts.map((p) => {
+    const m = p.split('class="measure').length - 1;
+    const st = p.split('class="staff"').length - 1;
+    return m + 'm/' + (m ? Math.round(st / m) : 0) + 'st';
+  }).join(' ');
+}
+
+// Vangnet: hoe ver de inhoud van een gezette bladzijde onder de onderrand uitkomt (in pagina-
+// eenheden; ≤ 0 = past). Bij opgelegde wissels deelt Verovio niet zelf in, dus een bladzijde die
+// in het hele stuk net hoger uitvalt dan in de meting zou onderaan wegvallen. Gekeken wordt naar
+// alle rechte lijnen (balklijnen, maatstrepen, stokken) en teksten.
+function ovExcess(svg) {
+  const vb = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
+  const mg = /class="page-margin" transform="translate\((-?[\d.]+),\s*(-?[\d.]+)\)"/.exec(svg);
+  if (!vb || !mg) return 0;
+  const my = Number(mg[2]) || 0;
+  const limit = Number(vb[2]) - 2 * my;
+  let max = 0;
+  const from = Math.max(0, mg.index);
+  // lijnen en bogen: alle punten van elk pad (x y x y …)
+  const reD = /\sd="M([^"]*)"/g;
+  reD.lastIndex = from;
+  const reN = /-?\d+(?:\.\d+)?/g;
+  for (let m = reD.exec(svg); m; m = reD.exec(svg)) {
+    const nums = m[1].match(reN);
+    if (!nums) continue;
+    for (let i = 1; i < nums.length; i += 2) { const y = +nums[i]; if (y > max) max = y; }
+  }
+  // tekens (noten, dynamiek) en teksten
+  const reU = /transform="translate\(-?[\d.]+,\s*(-?[\d.]+)\)/g;
+  reU.lastIndex = from + 30;
+  for (let m = reU.exec(svg); m; m = reU.exec(svg)) { const a = +m[1]; if (a > max) max = a; }
+  const reT = /<text x="-?[\d.]+" y="(-?[\d.]+)"/g;
+  reT.lastIndex = from;
+  for (let m = reT.exec(svg); m; m = reT.exec(svg)) { const a = +m[1]; if (a > max) max = a; }
+  return Math.round(max - limit);
+}
+const OV_SHARE = 4;      // een herhaalde maat per zoveel maten op de bladzijde
+const OV_TOLERANCE = 90; // een halve notenbalkafstand (180 eenheden per balkafstand)
+
+// Maten die ook op de volgende bladzijde staan, krijgen de klasse kb-ov (lichter getekend).
+function ovDim(svg, o, k) {
+  if (k >= o.P) return svg;
+  const from = o.starts[k];
+  const to = o.ends[k - 1];
+  for (let i = from; i <= to; i++) {
+    const at = svg.indexOf('id="' + o.ids[i] + '"');
+    if (at < 0) continue;
+    const gt = svg.indexOf('>', at);
+    const cl = svg.indexOf('class="', at);
+    if (cl > 0 && cl < gt) svg = svg.slice(0, cl + 7) + 'kb-ov ' + svg.slice(cl + 7);
+  }
+  return svg;
 }
 
 // ---- opdrachten -----------------------------------------------------------------
@@ -1535,7 +2014,7 @@ async function runJob(job) {
   const R = Math.max(1, (job.render | 0) || 4);
 
   // Klein stuk, zelfde partijen: alleen herindelen (snelste weg, id's blijven gelijk).
-  if (job.relayout && cur.key && cur.phase === 'full' && cur.srcKey === srcKey && cur.hk === hk) {
+  if (job.relayout && !job.overlap && !cur.ov && cur.key && cur.phase === 'full' && cur.srcKey === srcKey && cur.hk === hk) {
     tk.setOptions(job.options);
     tk.redoLayout();
     const count = Math.max(1, tk.getPageCount() | 0);
@@ -1574,11 +2053,30 @@ async function runJob(job) {
       if (usable > 1) {
         const more = {};
         for (let p = 2; p <= usable; p++) more[p] = render(p);
-        post({ id: job.id, type: 'pages', data: { key, svgs: more, noteMarks: ne.ready ? ne.marks() : [] } });
+        post({ id: job.id, type: 'pages', data: { key, svgs: more, noteMarks: allMarks() } });
       }
       await pause(); // ruimte voor render-verzoeken en nieuwere opdrachten
       if (superseded()) { post({ id: job.id, type: 'superseded' }); return; }
     }
+  }
+
+  // Overlappende bladzijden (instelling): eigen laadweg; lukt die niet, dan de gewone.
+  if (job.overlap > 0) {
+    let ovData = null;
+    try {
+      ovData = await ovBuild(job, xml, hk, superseded);
+    } catch (e) {
+      if (isFatal(e)) throw e;
+      console.warn('[verovio-worker] overlap mislukt; gewone indeling', e);
+      ovData = null;
+    }
+    if (ovData === 'superseded') { post({ id: job.id, type: 'superseded' }); return; }
+    if (ovData) { postData('done', job.id, ovData); return; }
+    ne = neA;
+    await pause();
+    if (superseded()) { post({ id: job.id, type: 'superseded' }); return; }
+  } else if (tkB || tkS) {
+    ovDrop();
   }
 
   // Fase 2 (of de enige fase): het volledige stuk.
@@ -1596,6 +2094,7 @@ async function runJob(job) {
   // nog geen onthouden indeling voor dit scherm: nu vastleggen (kost even, daarom alleen dan)
   if (job.preview && !job.breaks) data.breaks = layoutBreaks(data.measureIds.length, data.pageTable);
   postData('done', job.id, data);
+  data.heapMB = Math.round(self.verovio.module.HEAPU8.length / 1048576);
   console.info('[verovio-worker] volledig stuk (' + data.measureIds.length + ' maten, ' + count + ' pagina\'s): laden ' +
     (t2 - t1) + ' ms, MEI/tabellen ' + (Date.now() - t3) + ' ms, totaal ' + (Date.now() - t0) + ' ms');
 }
@@ -1627,7 +2126,7 @@ function doRender(m) {
   }
   try {
     const svg = render(m.page | 0 || 1);
-    post({ id: m.id, type: 'done', data: { svg, page: m.page, noteMarks: ne.ready ? ne.marks() : [] } });
+    post({ id: m.id, type: 'done', data: { svg, page: m.page, noteMarks: allMarks(), ovBad: cur.ov && cur.ov.bad ? cur.ov.bad : 0 } });
   } catch (e) {
     post({ id: m.id, type: 'error', error: errText(e), fatal: isFatal(e) });
   }
@@ -1644,14 +2143,21 @@ function doNotes(m) {
     return;
   }
   try {
-    const changed = ne.setDesired(desiredEdits);
+    let changed = ne.setDesired(desiredEdits);
+    if (cur.ov) {
+      // bladzijden van de twee delen → getoonde bladzijden
+      const shown = new Set();
+      for (const p of changed) { const d = cur.ov.disp[0].get(p); if (d) shown.add(d); }
+      for (const p of neB.setDesired(desiredEdits)) { const d = cur.ov.disp[1].get(p); if (d) shown.add(d); }
+      changed = shown;
+    }
     const page = m.page | 0;
     let svg = null;
     if (page > 0 && m.key === cur.key && changed.has(page)) svg = render(page);
     post({
       id: m.id,
       type: 'done',
-      data: { key: cur.key, changed: Array.from(changed), page, svg, noteMarks: ne.marks() },
+      data: { key: cur.key, changed: Array.from(changed), page, svg, noteMarks: allMarks() },
     });
   } catch (e) {
     post({ id: m.id, type: 'error', error: errText(e), fatal: isFatal(e) });

@@ -974,6 +974,12 @@ export function mountLibrary(root, { onOpen }) {
         Array.from({ length: 33 }, (_, i) => 40 + i * 5).map((p) => h('option', { value: String(p) }, p + '%')));
       zoomSel.value = String(curZoom);
 
+      // Om het hoekje kijken: zoveel maten van het eind van een bladzijde staan ook op de volgende.
+      const curOv = Number.isFinite(Number(s.pageOverlap)) ? Math.max(0, Math.min(4, Math.round(Number(s.pageOverlap)))) : 1;
+      const ovSel = h('select', { class: 'set-select', id: 'set-overlap', onChange: (e) => save({ pageOverlap: Number(e.target.value) }) },
+        [['0', 'Uit'], ['1', '1 maat'], ['2', '2 maten'], ['3', '3 maten'], ['4', '4 maten']].map(([v, t]) => h('option', { value: v }, t)));
+      ovSel.value = String(curOv);
+
       // Plek van de werkbalk in de partituur: boven of onder.
       const POS = [['boven', 'Boven'], ['onder', 'Onder']];
       const curPos = s.toolbarPos === 'onder' ? 'onder' : 'boven';
@@ -1035,7 +1041,8 @@ export function mountLibrary(root, { onOpen }) {
           card(null,
             row('Thema', null, h('div', { class: 'seg' }, themeBtns)),
             row('Standaardzoom', 'Voor muzieknotatie die je voor het eerst opent. Een stuk waarin je zelf de zoom hebt aangepast, houdt zijn eigen zoom.', zoomSel, { label: true }),
-            toggle('Lege balken weglaten', 'Partijen die een hele regel niets hebben, worden in die regel niet getoond.', 'hideEmptyStaves')),
+            toggle('Lege balken weglaten', 'Partijen die een hele regel niets hebben, worden in die regel niet getoond.', 'hideEmptyStaves'),
+            row('Maten herhalen op de volgende bladzijde', 'De laatste maten van een bladzijde staan ook bovenaan de volgende, zodat je om het hoekje kunt kijken. Onderaan de bladzijde zijn ze lichter getekend. Alleen bij muzieknotatie.', ovSel, { label: true })),
           card('Balken in de partituur',
             row('Werkbalk', 'Waar de werkbalk staat.', h('div', { class: 'seg' }, posBtns)),
             toggle('Concertbalk', 'Balk met het vorige en volgende stuk van het concert.', 'concertBar')),

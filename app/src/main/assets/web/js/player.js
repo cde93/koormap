@@ -748,7 +748,11 @@ export function createPlayer(opts) {
     const idx = measureAt(nowPos());
     if (idx !== curMeasure) {
       curMeasure = idx;
-      if (idx >= 0 && !onPage(idx) && !turning) {
+      // Ook omslaan bij een maat die lichter onderaan staat en bovenaan de volgende bladzijde
+      // terugkomt (overlappende bladzijden): dan lees je hem al op de nieuwe bladzijde.
+      let repeat = false;
+      try { repeat = idx >= 0 && onPage(idx) && engine.complete && engine.pageOfMeasure(idx) === engine.page + 1; } catch (e) { repeat = false; }
+      if (idx >= 0 && (!onPage(idx) || repeat) && !turning) {
         // de pagina meebladeren; de cursor komt bij 'pagerendered'
         turning = true;
         clearCursor();

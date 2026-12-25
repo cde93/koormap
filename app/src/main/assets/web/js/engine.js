@@ -1347,6 +1347,63 @@ class Engine {
     };
   }
 
+  // Aantal maten dat een bladzijde met de volgende deelt (0 = uit). Alleen met de worker.
+  _overlap() {
+    if (this._ovBroken) return 0; // een bladzijde paste niet: dit stuk verder gewoon indelen
+    return this._mode === 'worker' ? clamp(Math.round(Number(this._layout.overlap) || 0), 0, 8) : 0;
+  }
+
+  // Alles wat de indeling bepaalt, als tekst.
+  _layoutSig() {
+    return JSON.stringify(this._options()) + '|ov' + this._overlap();
+  }
+
+  // Vangnet: de worker meldt dat een bladzijde met overlap niet op het scherm past (kan alleen
+  // bij een onthouden indeling). Dit stuk gaat dan verder met de gewone indeling.
+  _ovCheck(m) {
+    if (!m || !m.data || !m.data.ovBad || this._ovBroken || this._destroyed) return;
+    this._ovBroken = true;
+    console.warn('[engine] overlappende bladzijden: bladzijde ' + m.data.ovBad + ' past niet; gewone indeling');
+    try {
+      if (this._cacheId) {
+        const name = 'koorblad.indeling.' + this._cacheId;
+        const list = JSON.parse(localStorage.getItem(name) || '[]');
+        if (Array.isArray(list)) localStorage.setItem(name, JSON.stringify(list.filter((e) => e && !e.o)));
+      }
+    } catch (e) { /* niet kritiek */ }
+    setTimeout(() => {
+      if (this._destroyed || !this._loaded || this._mode !== 'worker') return;
+      this._runJob({ reason: 'layout', anchor: this._anchor, show: true }).catch((e) => console.error('[engine] opnieuw indelen mislukt', e));
+    }, 0);
+  }
+
+  // Onthouden bladzijden bij overlappende bladzijden (zelfde lijst als de regelindeling).
+  _loadOv(key) {
+    if (!this._cacheId) return null;
+    try {
+      const list = JSON.parse(localStorage.getItem('koorblad.indeling.' + this._cacheId) || '[]');
+      const hit = Array.isArray(list) ? list.find((e) => e && e.k === key) : null;
+      return hit && hit.o ? hit.o : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  _saveOv(key, ov) {
+    if (!this._cacheId || !ov || !Array.isArray(ov.starts)) return;
+    try {
+      const name = 'koorblad.indeling.' + this._cacheId;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(name) || '[]'); } catch (e) { list = []; }
+      if (!Array.isArray(list)) list = [];
+      list = list.filter((e) => e && e.k !== key);
+      list.unshift({ k: key, o: ov });
+      localStorage.setItem(name, JSON.stringify(list.slice(0, 4)));
+    } catch (e) {
+      console.warn('[engine] indeling niet te onthouden', e);
+    }
+  }
+
   // Onthouden regelindeling (alleen op dit apparaat, niet in de backup): per stuk de
   // laatste paar indelingen, elk voor één combinatie van scherm, zoom en zichtbare partijen.
   _loadBreaks(key) {
@@ -1414,6 +1471,10 @@ class Engine {
       staffDefNs: d.staffDefNs || [],
       svgs: d.svgs || {},
       noteMarks: Array.isArray(d.noteMarks) ? d.noteMarks : [],
+      // overlappende bladzijden: { n, total, starts, ends } (maatindexen per bladzijde) of null
+      ov: phase === 'full' && d.ov ? d.ov : null,
+      ovTimes: d.ovTimes || null,
+      heapMB: d.heapMB || (d.ovTimes && d.ovTimes.heapMB) || 0,
     };
   }
 
@@ -1514,6 +1575,7 @@ class Engine {
   async load(xml, opts) {
     if (typeof xml !== 'string' || !xml.trim()) throw new Error('Leeg bestand.');
     this._loaded = false;
+    this._ovBroken = false;
     this._geom = null;
     this._doc = null;
     this._next = null;
@@ -1592,7 +1654,8 @@ class Engine {
     this._fullError = null;
     clearTimeout(this._swapTimer);
     const options = this._options();
-    this._appliedKey = JSON.stringify(options);
+    const overlap = this._overlap();
+    this._appliedKey = this._layoutSig();
     const total = this._xmlNs.length;
     const anchor = clamp(Math.round(spec.anchor || 0), 0, Math.max(0, total - 1));
     const preview = this._big ? { start: anchor, count: PREVIEW_MEASURES } : null;
@@ -1600,14 +1663,17 @@ class Engine {
     const layoutKey = this._appliedKey + '|' + hidden.map(String).sort().join(',') + '|' + this._srcXml.length +
       '|' + JSON.stringify(this._noteEdits || []).length;
     const payload = {
-      breaks: preview ? this._loadBreaks(layoutKey) : null,
+      breaks: preview && !overlap ? this._loadBreaks(layoutKey) : null,
+      overlap,
+      ovDebug: !!this._layout.ovDebug, // alleen voor de proefopstelling: vangnet uit
+      ovCache: overlap ? this._loadOv(layoutKey) : null,
       srcKey: this._srcKey,
       hidden,
       options,
       preview,
       anchor,
       render: PREVIEW_RENDER,
-      relayout: spec.reason === 'layout' && !this._big && !!this._doc && this._doc.phase === 'full',
+      relayout: spec.reason === 'layout' && !overlap && !this._big && !!this._doc && this._doc.phase === 'full',
       expectParts: this._allParts ? this._allParts.length - this._hidden.size : 0,
       noteEdits: this._noteEdits,
       staffMap: this._predictStaffMap(),
@@ -1667,6 +1733,7 @@ class Engine {
           return;
         }
         if (this._big) this._saveBreaks(layoutKey, m.data && m.data.breaks);
+        if (overlap && m.data && m.data.ov && !(this._loadOv(layoutKey))) this._saveOv(layoutKey, m.data.ov);
         if (first) {
           try { installFirst(m.data, 'full'); } catch (e) { failFirst(e); }
           return;
@@ -1750,7 +1817,7 @@ class Engine {
   // Laadt de MusicXML zonder de verborgen partijen in Verovio (met de huidige opties).
   _mainLoad() {
     const options = this._options();
-    this._appliedKey = JSON.stringify(options);
+    this._appliedKey = this._layoutSig();
     this.tk.setOptions(options);
     const xml = this._hidden.size ? filterMusicXml(this._clean(), this._hidden) : this._clean();
     const ne = this._mainNe();
@@ -1874,7 +1941,7 @@ class Engine {
     l.zoom = clamp(Number(l.zoom) || 1, 0.3, 4);
     this._layout = l;
     if (!this._loaded || this._destroyed || !this._doc) return Promise.resolve(false);
-    const key = JSON.stringify(this._options());
+    const key = this._layoutSig();
     if (key === this._appliedKey) return Promise.resolve(false);
     const anchor = this._anchor;
     if (this._mode === 'main') {
@@ -2110,6 +2177,7 @@ class Engine {
     }
     return callWorker(this._ws, 'render', { key: doc.key, page }).then((m) => {
       if (this._destroyed || this._doc !== doc) return false;
+      this._ovCheck(m);
       // een verouderd antwoord kan intussen via 'pages' in de cache staan
       let svg = m && m.data ? m.data.svg : null;
       if (svg != null && Array.isArray(m.data.noteMarks)) doc.noteMarks = m.data.noteMarks;
@@ -2155,6 +2223,7 @@ class Engine {
       this._inflight.add(k);
       callWorker(this._ws, 'render', { key: doc.key, page: p }).then((m) => {
         this._inflight.delete(k);
+        if (this._doc === doc) this._ovCheck(m);
         const svg = m && m.data ? m.data.svg : null;
         if (svg != null && this._doc === doc && !this._destroyed) {
           this._cachePut(p, svg);

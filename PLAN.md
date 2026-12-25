@@ -327,3 +327,56 @@ voorheen verdwenen ze dan uit beeld en uit het afspelen.
 - De herkenning op naam blijft de standaard. Een eigen keuze gaat voor en staat bij het stuk (`partSounds` in de aantekeningen: partijsleutel → `vrouwen` | `mannen` | `piano`); gaat mee in backup en synchronisatie.
 - In hetzelfde venster: mijn partij kiezen (wordt ook onthouden als "mijn stem"), "andere partijen zacht, mijn partij voluit" (instelling `audioOthersSoft`), het volume van "zacht" en de klank van de zangstemmen. Alles werkt meteen.
 - Verborgen partijen spelen standaard niet mee (ze worden voor het zetten uit het stuk gehaald). Vinkje in het venster "De verborgen partijen spelen mee" (`playHidden` bij het stuk): het hele bestand wordt dan apart ingelezen, alleen voor het geluid, en de verborgen partijen staan ook in de mixer (label "niet in beeld"). Eigen toonhoogtewijzigingen zitten dan niet in het geluid.
+
+## Overlappende bladzijden: om het hoekje kijken (proef, tak `dubbele-maat`)
+
+De laatste maat(en) van een bladzijde staan ook bovenaan de volgende; onderaan de oude bladzijde
+zijn ze lichter getekend (`g.kb-ov`). Instelling `pageOverlap` (0–4 maten, standaard 1; Weergave).
+Alleen bij muzieknotatie en alleen met de worker.
+
+- **Het stuk zelf blijft ongewijzigd.** Er worden geen maten gekopieerd. Het stuk wordt twee keer
+  geladen (toolkit A = bladzijden 1, 3, 5…; B = 2, 4, 6…), elk met eigen opgelegde regel- en
+  bladzijdewissels (`breaks: 'encoded'`). Elke bladzijde komt dus uit het hele, echte stuk:
+  overbindingen, sleutels, voortekens en tekststreepjes kloppen vanzelf en de id's zijn in beide
+  gelijk. Tussen twee getoonde bladzijden van één toolkit zit een tussenstuk dat nooit getoond wordt.
+- **Meten** (`ovMeasure`/`ovProbe`): wat er vanaf maat a op een bladzijde past, wordt per bladzijde
+  gemeten met een venster van maten in een derde toolkit (zelfde weg als de voorvertoning).
+  Volgende bladzijde begint bij `eind − herhaling + 1`. Herhaling is hooguit een kwart van de
+  bladzijde (`OV_SHARE`), er is altijd minstens één nieuwe maat, en nooit drie bladzijden met
+  dezelfde maat. De uitkomst wordt onthouden in `koorblad.indeling.<id>` (veld `o`), zodat een
+  volgende keer openen niet meet.
+- **Controles** (`ovBuild`): maten tellen in bestand en MEI; elke bladzijde bevat in zijn toolkit
+  precies de bedoelde maten. Past een bladzijde bij het meten niet (`ovExcess`), dan vervalt daar
+  de herhaling; past hij zonder herhaling ook niet (één regel die op zichzelf te hoog is, in de
+  gewone indeling net zo), dan staat hij als `tall` genoteerd. Een nieuw gemeten indeling wordt
+  daarna bladzijde voor bladzijde gezet en nagekeken: in het hele stuk kan een bladzijde hoger
+  uitvallen dan in het meetvenster (Verovio houdt over het hele stuk rekening met o.a.
+  tekstregels). Dan gaat de laatste regel naar een eigen bladzijde (`ovSplit`, hooguit 3 rondes,
+  zonder opnieuw meten). Klopt er dan nog iets niet: de gewone indeling (`_ovBroken` als het pas
+  bij een onthouden indeling blijkt).
+- **Hoofdthread**: de paginatabel geeft per maat de bladzijde waar hij "echt" staat (de nieuwe).
+  Aantekeningen, wijzigingen en de afspeelcursor werken per maat en verschijnen dus op beide
+  bladzijden. Afspelen slaat om zodra de herhaalde maat begint.
+- Bij overlap geen `redoLayout`-kortere weg en geen onthouden regelindeling voor de voorvertoning.
+
+**Getest (pc, 30 stukken uit de bibliotheek, testopstelling `_test/ov-test.js`, niet in git):**
+
+- 210 gevallen (7 combinaties van schermmaat, zoom en 1–4 maten): elke bladzijde sluit aan, elke
+  maat staat ergens, de lichte maten zijn precies het begin van de volgende bladzijde, de
+  paginatabel klopt, niets valt onder de rand tenzij de regel op zichzelf te hoog is. 0 fouten,
+  0 keer teruggevallen op de gewone indeling.
+- Inhoud per maat vergeleken met de gewone indeling (60 gevallen, 6042 maten, 728 dubbel
+  getoond): noten op dezelfde hoogte, zelfde voortekens, lettergrepen, balken, punten, tekens.
+  Enige verschil: rusten in balken die per regel als leeg worden weggelaten.
+- In de app zelf: afspelen slaat om bij het begin van de herhaalde maat; pen, noot wijzigen en
+  tekst wijzigen in een herhaalde maat staan op beide bladzijden (ook na opnieuw openen); zoom,
+  partijen verbergen, instelling uit/1/3 maten.
+- Snelheid: eerste keer openen 2,5–3,5× zo lang tot het hele stuk klaar is (72 maten: 0,7 s;
+  132 maten/40 blz: 2,9 s; de eerste bladzijde komt even snel als altijd). Daarna uit de onthouden
+  indeling: even snel als gewoon of sneller (72 maten: 0,2 s). Circa 25 % meer bladzijden bij
+  1 maat.
+- **Zwak punt: heel grote partituren.** Het hele Gloria (766 maten, 11 balken): gewoon 13 s,
+  overlap de eerste keer 48 s (232 i.p.v. 175 bladzijden), daarna 13 s; geheugen van de worker
+  647 MB. Op de tablet nog niet gemeten; mogelijk is daar een grens nodig (boven een bepaalde
+  omvang geen overlap).
+- Niet getest: tablet en telefoon, op het gehoor.
