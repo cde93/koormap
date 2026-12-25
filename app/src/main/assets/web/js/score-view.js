@@ -650,6 +650,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           softLevel: () => Math.min(0.9, Math.max(0.05, Number(settings.audioSoft) || 0.3)),
           partSounds,
           othersSoft: () => settings.audioOthersSoft === true,
+          playHidden,
           openMixer,
           tempos: () => (doc && doc.tempos) || {},
           setTempo: (index, bpm) => {
@@ -699,6 +700,11 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     return (doc && doc.partSounds) || {};
   }
 
+  // Verborgen partijen (niet in beeld) toch laten meespelen: per stuk, standaard uit.
+  function playHidden() {
+    return !!(doc && doc.playHidden);
+  }
+
   function setPartSound(key, kind) {
     if (!doc) return;
     const m = Object.assign({}, doc.partSounds || {});
@@ -746,11 +752,34 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         sel.value = p.kind || '';
         sel.addEventListener('change', () => { setPartSound(p.key, sel.value); apply(false); });
         partsBox.append(h('div', { class: 'sv-mix-part' + (p.mine ? ' is-mine' : '') },
-          h('div', { class: 'sv-mix-name', text: p.label + (p.mine ? ' (mijn partij)' : '') }),
-          h('div', { class: 'sv-mix-ctl' },
-            seg('Volume van ' + p.label, [[0, 'Voluit'], [1, 'Zacht'], [2, 'Uit']], p.level, (v) => { player.setLevel(p.key, v); drawParts(); }),
-            sel)));
+          h('div', { class: 'sv-mix-name' }, p.label, p.mine ? h('span', { class: 'sv-mix-tag', text: 'mijn partij' }) : null, p.hidden ? h('span', { class: 'sv-mix-tag', text: 'niet in beeld' }) : null),
+          seg('Volume van ' + p.label, [[0, 'Voluit'], [1, 'Zacht'], [2, 'Uit']], p.level, (v) => { player.setLevel(p.key, v); drawParts(); }),
+          sel));
       }
+      drawHiddenToggle();
+    }
+
+    // Vinkje: verborgen partijen wel of niet laten meespelen (alleen als er verborgen partijen zijn).
+    let hiddenBusy = false;
+    function drawHiddenToggle() {
+      const n = currentHidden().size;
+      if (!n) return;
+      const on = playHidden();
+      const row = h('button', { type: 'button', class: 'sv-dlg-row sv-mix-hidden', role: 'checkbox', 'aria-checked': on ? 'true' : 'false' },
+        h('span', { class: 'sv-checkbox' + (on ? ' is-on' : ''), html: on ? icon('check') : '' }),
+        h('span', { class: 'sv-pop-label', text: (n === 1 ? 'De verborgen partij speelt mee' : 'De ' + n + ' verborgen partijen spelen mee') + (hiddenBusy ? ' (bezig…)' : '') }));
+      row.disabled = hiddenBusy;
+      row.addEventListener('click', async () => {
+        if (hiddenBusy || !doc || !player) return;
+        if (on) delete doc.playHidden; else doc.playHidden = true;
+        markDirty();
+        hiddenBusy = true;
+        drawParts();
+        try { player.stale(); await player.ready(); } catch (e) { console.error(e); }
+        hiddenBusy = false;
+        if (partsDlg === dlg) apply(false);
+      });
+      partsBox.append(row);
     }
 
     function drawRest() {

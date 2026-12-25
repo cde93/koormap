@@ -2745,12 +2745,19 @@ class Engine {
   // Afspeelgegevens (voor player.js), alleen van het volledig geladen stuk:
   // → Promise<{ midi (base64), measures: [{ index, t (ms) }], staves: [{ staff, label, partId }] } | null>
   // De sporen in het MIDI-bestand volgen de zichtbare balken, in volgorde (spoor 1 = eerste balk).
-  getAudioData() {
+  // opts.all: ook de verborgen partijen laten klinken; `staves` bevat dan alle balken (met `hidden`).
+  getAudioData(opts) {
     const doc = this._doc;
     if (!doc || this._destroyed || this._mode === 'main' || this.complete === false) return Promise.resolve(null);
-    return callWorker(this._ws, 'audio', { key: doc.key }).then((m) => {
+    const all = !!(opts && opts.all) && this._hidden.size > 0 && this._partsReliable && !!this._allParts;
+    return callWorker(this._ws, 'audio', { key: doc.key, all }).then((m) => {
       const d = m && m.data;
       if (!d || !d.midi || this._doc !== doc || d.key !== doc.key) return null;
+      if (d.all) {
+        // maten in volgorde; klopt het aantal niet met wat in beeld staat, dan alleen de zichtbare
+        if (!Array.isArray(d.order) || d.order.length !== this.measureCount) return all ? this.getAudioData() : null;
+        return { midi: d.midi, measures: d.order.map((t, index) => ({ index, t })), tempos: [], staves: this.getStaves() };
+      }
       const measures = [];
       for (const [id, t] of d.measures || []) {
         const info = doc.measureInfo.get(id);

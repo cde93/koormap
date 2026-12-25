@@ -1680,6 +1680,30 @@ function doAudio(m) {
     post({ id: m.id, type: 'done', data: { key: cur.key || 0, midi: null } });
     return;
   }
+  // Verborgen partijen laten meespelen: het hele bestand (met alle partijen) apart inlezen, alleen
+  // voor het geluid. Wat in beeld staat blijft ongemoeid. De maten gaan in volgorde terug
+  // (`order`), want de id's van dit tweede document zijn andere dan die in beeld.
+  if (m.all && cur.hk && cur.hk !== 'dom:' && src != null && cur.srcKey === srcKey) {
+    let tk2 = null;
+    try {
+      const t0 = Date.now();
+      tk2 = new self.verovio.toolkit();
+      tk2.setOptions({ breaks: 'none', pageWidth: 60000, pageHeight: 60000, adjustPageHeight: false, footer: 'none', header: 'none' });
+      if (!tk2.loadData(src)) throw new Error('niet te lezen');
+      const midi = tk2.renderToMIDI();
+      const map = tk2.renderToTimemap({ includeMeasures: true, includeRests: false }) || [];
+      const order = [];
+      for (const ev of map) if (ev && ev.measureOn) order.push(Number(ev.tstamp) || 0);
+      console.info('[verovio-worker] afspeelgegevens met verborgen partijen klaar na ' + (Date.now() - t0) + ' ms');
+      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, all: true } });
+      return;
+    } catch (e) {
+      if (isFatal(e)) { post({ id: m.id, type: 'error', error: errText(e), fatal: true }); return; }
+      console.warn('[verovio-worker] verborgen partijen laten meespelen mislukt; alleen de zichtbare klinken', e);
+    } finally {
+      try { if (tk2 && typeof tk2.destroy === 'function') tk2.destroy(); } catch (e) { /* negeren */ }
+    }
+  }
   try {
     const t0 = Date.now();
     const midi = tk.renderToMIDI();

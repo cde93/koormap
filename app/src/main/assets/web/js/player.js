@@ -232,6 +232,7 @@ export function createPlayer(opts) {
         },
       }, part.label);
       if (part.mine) b.classList.add('is-mine');
+      if (part.hidden) { b.classList.add('is-hiddenpart'); b.title = part.label + ' (niet in beeld): ' + LEVEL_NAMES[part.level] + ' (tik om te wisselen)'; }
       return b;
     }));
   }
@@ -248,7 +249,8 @@ export function createPlayer(opts) {
     if (loading) return loading;
     loading = (async () => {
       let d = null;
-      try { d = await engine.getAudioData(); } catch (e) { d = null; }
+      const all = typeof opts.playHidden === 'function' && !!opts.playHidden();
+      try { d = await engine.getAudioData({ all }); } catch (e) { d = null; }
       if (destroyed) return false;
       if (!d) return false;
       const midi = parseMidi(b64Bytes(d.midi));
@@ -263,8 +265,9 @@ export function createPlayer(opts) {
         if (i < 0) {
           const label = String(s.label || ('Balk ' + s.staff)).replace(/\s+\d+$/, (m0) => (s.partId != null ? '' : m0)).trim();
           i = parts.length;
-          parts.push({ key, label: label || 'Partij', autoDecay: DECAY_RE.test(label), decay: false, staves: [], level: 0, mine: false });
+          parts.push({ key, label: label || 'Partij', autoDecay: DECAY_RE.test(label), decay: false, staves: [], level: 0, mine: false, hidden: !!s.hidden });
         }
+        if (!s.hidden) parts[i].hidden = false;
         parts[i].staves.push(s.staff);
         tp.set(track, i);
       });
@@ -918,7 +921,7 @@ export function createPlayer(opts) {
     /** Gegevens van het stuk klaar (partijen bekend)? → Promise<boolean> */
     ready() { return !data || dataStale ? load() : Promise.resolve(true); },
     /** Partijen voor het instelvenster: [{ key, label, auto, kind, level, mine }]. */
-    get parts() { return data ? data.parts.map((p) => ({ key: p.key, label: p.label, auto: p.auto, kind: p.kind, level: p.level, mine: p.mine })) : []; },
+    get parts() { return data ? data.parts.map((p) => ({ key: p.key, label: p.label, auto: p.auto, kind: p.kind, level: p.level, mine: p.mine, hidden: !!p.hidden })) : []; },
     setLevel(key, level) {
       if (!data) return;
       const i = data.parts.findIndex((p) => p.key === key);

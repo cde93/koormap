@@ -11,7 +11,7 @@
 // noot volgt (zie noteEditId), zodat twee apparaten die dezelfde noot wijzigen samenvallen.
 // lyricEdits (tekstwijzigingen, lyric-edit.js) idem: id uit de positie van de lettergreep.
 const LISTS = ['groups', 'symbols', 'noteEdits', 'lyricEdits'];
-const PREF_KEYS = ['myPart', 'dimOthers', 'hiddenParts', 'tempos', 'partSounds'];
+const PREF_KEYS = ['myPart', 'dimOthers', 'hiddenParts', 'tempos', 'partSounds', 'playHidden'];
 // Velden die mergeDocs zelf bepaalt; alle andere velden worden ongewijzigd meegenomen.
 const KNOWN = new Set(['version', 'groups', 'symbols', 'noteEdits', 'lyricEdits', 'deleted', 'measureMarks', 'marksT',
   'prefsT', 'modifiedAt', ...PREF_KEYS]);
