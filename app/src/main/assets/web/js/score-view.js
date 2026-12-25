@@ -29,6 +29,8 @@ const THEME_ICON = { licht: 'sun', sepia: 'paper', donker: 'moon' };
 const SAVE_DELAY = 1500;
 const RESIZE_DELAY = 250;
 const ZOOM_DELAY = 200;
+// Wisselen van stuk: stond de afspeelbalk open, dan gaat die in het volgende stuk weer open.
+let carryPlayer = false;
 
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
@@ -1402,6 +1404,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     if (id === scoreId || typeof onSwitch !== 'function') { closePopover(); return; }
     savePos();
     flush();
+    carryPlayer = !!(player && player.isOpen);
     onSwitch(id, concert ? concert.id : null, at || '');
   }
 
@@ -1975,7 +1978,16 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
 
   // ---- terug / opruimen --------------------------------------------------
 
+  // De afspeelbalk van het vorige stuk overnemen (zie carryPlayer).
+  function openCarriedPlayer() {
+    if (!carryPlayer) return;
+    carryPlayer = false;
+    if (isPdf || playBtn.hidden || playerLoading || (player && player.isOpen)) return;
+    togglePlayer();
+  }
+
   function goBack() {
+    carryPlayer = false;
     flush();
     if (typeof onBack === 'function') onBack();
   }
@@ -2232,6 +2244,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         lastSize = s;
         callEngine(() => engine.setLayout({ width: s.w, height: s.h, zoom }));
       }
+      if (active) openCarriedPlayer();
       // Openen op de laatst bekeken plek; daarna pas de plek gaan bijhouden.
       try {
         if (isPdf && startAt === 'end') await engine.showPage(engine.pageCount || 1);
@@ -2278,6 +2291,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         trackPos = true;
         updatePager();
         maybePrepare();
+        openCarriedPlayer();
       }
       return true;
     },
