@@ -331,6 +331,9 @@ export function createPlayer(opts) {
       }
       const keepTick = data && data.tickOf ? data.tickOf(pos) : null;
       data = { raw: midi.raw, fileTempos: allTempos, sigs: midi.sigs, div: midi.div, notes: midi.notes, measures, parts, end: 0 };
+      data.tp = tp;
+      data.dyn = dynCurves(d.dynamics || [], measures, midi, firstTrack, tp, parts.length);
+      applyDyn();
       setupParts();
       retime();
       if (keepTick != null && !playing) pos = data.secOf(keepTick);
@@ -343,6 +346,101 @@ export function createPlayer(opts) {
       return true;
     })();
     try { return await loading; } finally { loading = null; }
+  }
+
+  // ---- dynamiek: p, f, cresc., vorken → een volume per noot ----
+  // Verovio zet alle noten even hard in het MIDI-bestand; de tekens komen apart mee (d.dynamics).
+  // Per partij een lijn van sterkte (1 = ppp … 8 = fff, 5 = mf) tegen de tijd in tikken.
+  // → { curves: [per partij: [{ tick, lv }] of null], accents: [per partij: [tick]] }
+  function dynCurves(list, measures, midi, firstTrack, tp, nParts) {
+    const LV = { pppp: 1, ppp: 1, pp: 2, p: 3, mp: 4, mf: 5, f: 6, ff: 7, fff: 8, ffff: 8 };
+    const whole = midi.div * 4;
+    const tickAt = (index, ts) => {
+      const mm = measures.find((x) => x.index === index);
+      if (!mm) return null;
+      let den = 4;
+      for (const sg of midi.sigs) if (sg.tick <= mm.tick + 2) den = sg.den; else break;
+      return Math.round(mm.tick + Math.max(0, ts - 1) * (4 / den) * midi.div);
+    };
+    const ev = Array.from({ length: nParts }, () => []);
+    const accents = Array.from({ length: nParts }, () => []);
+    for (const x of list) {
+      const pi = tp.get(firstTrack + x.k);
+      const tick = tickAt(x.index, x.ts);
+      if (pi == null || tick == null) continue;
+      if (x.form) {
+        const end = tickAt(x.index2, x.ts2);
+        if (end != null && end > tick) ev[pi].push({ tick, end, dir: x.form === 'cres' ? 1 : -1 });
+        continue;
+      }
+      const w = String(x.text).toLowerCase().replace(/[^a-z ]/g, '').trim();
+      if (LV[w]) ev[pi].push({ tick, lv: LV[w] });
+      else if (/^(sf|sfz|sffz|fz|rf|rfz|sfp|fp|sfpp)$/.test(w)) {
+        accents[pi].push(tick);
+        if (/p$/.test(w)) ev[pi].push({ tick: tick + Math.round(midi.div / 8), lv: /pp$/.test(w) ? 2 : 3 });
+      } else if (/cresc/.test(w)) ev[pi].push({ tick, end: null, dir: 1 });
+      else if (/dim|decresc|morendo|smorz/.test(w)) ev[pi].push({ tick, end: null, dir: -1 });
+    }
+    const curves = ev.map((list0) => {
+      if (!list0.length) return null;
+      const evs = list0.slice().sort((a, b) => a.tick - b.tick || (a.lv ? 0 : 1) - (b.lv ? 0 : 1));
+      const pts = [{ tick: 0, lv: 5 }];
+      let cur = 5;
+      for (let i = 0; i < evs.length; i++) {
+        const e = evs[i];
+        if (e.lv) {
+          pts.push({ tick: e.tick, lv: cur }, { tick: e.tick, lv: e.lv });
+          cur = e.lv;
+          continue;
+        }
+        // geleidelijk: tot het einde van de vork (een woord: tot het volgende teken, hooguit een
+        // paar maten), en niet verder dan het volgende teken of de volgende vork
+        const later = evs.slice(i + 1).filter((x) => x.tick > e.tick);
+        const nextAny = later.length ? later[0].tick : Infinity;
+        const reach = e.end != null ? e.end + whole : e.tick + 8 * whole;
+        const mark = later.find((x) => x.lv && x.tick <= reach);
+        const fits = !!mark && (mark.lv - cur) * e.dir > 0 && mark.tick <= nextAny + 2;
+        let end = e.end != null ? e.end : (fits ? mark.tick : e.tick + 2 * whole);
+        if (fits && mark.tick < end) end = mark.tick;
+        end = Math.min(end, nextAny);
+        if (!(end > e.tick)) continue;
+        const target = fits ? mark.lv : Math.min(8, Math.max(1, cur + e.dir));
+        pts.push({ tick: e.tick, lv: cur }, { tick: end, lv: target });
+        cur = target;
+      }
+      return pts;
+    });
+    return { curves, accents };
+  }
+  const DYN_DB = [-12, -12, -9, -6, -3, 0, 2.5, 4.5, 6]; // per sterkte (index 1…8), in dB
+  // Zet op elke noot (data.raw) de versterking `g` volgens de dynamiek, of 1 als die uit staat.
+  function applyDyn() {
+    if (!data) return;
+    const on = !!data.dyn && !(typeof opts.dynamics === 'function' && opts.dynamics() === false);
+    const curves = on ? data.dyn.curves : [];
+    // een partij zonder eigen tekens volgt de eerste partij die ze wel heeft
+    const fallback = curves.find((c) => !!c) || null;
+    const level = (pts, tick) => {
+      let lo = 0;
+      let hi = pts.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pts[mid].tick <= tick) lo = mid; else hi = mid - 1; }
+      const a = pts[lo];
+      const b = pts[lo + 1];
+      if (!b || b.tick <= a.tick) return a.lv;
+      return a.lv + (b.lv - a.lv) * ((tick - a.tick) / (b.tick - a.tick));
+    };
+    for (const n of data.raw) {
+      const pi = data.tp.get(n.tr);
+      const pts = on && pi != null ? (curves[pi] || fallback) : null;
+      if (!pts) { n.g = 1; continue; }
+      const lv = Math.min(8, Math.max(1, level(pts, n.tick)));
+      const i = Math.floor(lv);
+      const db = DYN_DB[i] + (DYN_DB[Math.min(8, i + 1)] - DYN_DB[i]) * (lv - i);
+      let g = Math.pow(10, db / 20);
+      const acc = data.dyn.accents[pi];
+      if (acc && acc.some((t) => Math.abs(t - n.tick) <= data.div / 16)) g *= 1.45;
+      n.g = g;
+    }
   }
 
   // Eigen partij, klank per partij (eigen keuze gaat voor de herkenning) en beginvolume.
@@ -368,6 +466,8 @@ export function createPlayer(opts) {
     useSamples = soundMode !== 'toon';
     if (!data) return;
     setupParts();
+    applyDyn();
+    retime();
     if (ctx) buildGains();
     drawParts();
     if (ctx && useSamples) {
@@ -419,7 +519,7 @@ export function createPlayer(opts) {
     // één tempo van 120 aan het begin = het bestand geeft zelf geen tempo (standaardwaarde)
     data.noFileTempo = data.fileTempos.length === 1 && data.fileTempos[0].us === 500000;
     data.tempoAt = (tick) => { const tp = entry(tick + 2); const q = beatQ(tick); return { bpm: tp.own ? tp.bpm : 60e6 / tp.us / q, own: !!tp.own, dotted: q !== 1 }; };
-    data.notes = data.raw.map((n) => { const t = secOf(n.tick); return { t, d: Math.max(0.03, secOf(n.tick + n.dur) - t), p: n.p, v: n.v, tr: n.tr }; });
+    data.notes = data.raw.map((n) => { const t = secOf(n.tick); return { t, d: Math.max(0.03, secOf(n.tick + n.dur) - t), p: n.p, v: n.v, tr: n.tr, g: n.g == null ? 1 : n.g }; });
     data.notes.sort((a, b) => a.t - b.t);
     let end = 0;
     for (const n of data.notes) if (n.t + n.d > end) end = n.t + n.d;
@@ -647,7 +747,7 @@ export function createPlayer(opts) {
     const buf = map.get(base);
     if (!buf) return false;
     const pr = Math.pow(2, (n.p - base) / 12 - ((def.tune && def.tune[base]) || 0) / 1200) * (pitch / 440);
-    const vol = (0.35 + 0.65 * (n.v / 127)) * def.vol;
+    const vol = (0.35 + 0.65 * (n.v / 127)) * def.vol * n.g;
     const end = when + dur;
     const mk = (at, offset) => {
       const src = ctx.createBufferSource();
@@ -705,7 +805,7 @@ export function createPlayer(opts) {
     if (useSamples && samples[kindOf(part)] && sampleVoice(n, when, part, pi, dur)) return;
     const f = pitch * Math.pow(2, (n.p - 69) / 12);
     // hoge tonen zachter, lage iets luider: klinkt gelijkmatiger
-    const amp = (n.v / 127) * 0.2 * Math.min(1.4, Math.max(0.45, Math.pow(261.6 / f, 0.35)));
+    const amp = (n.v / 127) * 0.2 * Math.min(1.4, Math.max(0.45, Math.pow(261.6 / f, 0.35))) * n.g;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.frequency.value = f;

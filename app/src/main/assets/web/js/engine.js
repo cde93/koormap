@@ -2833,7 +2833,8 @@ class Engine {
           console.warn('[engine] verborgen partijen laten meespelen: ' + (d.count || 0) + ' maten in het geluid, ' + this.measureCount + ' in beeld; alleen de zichtbare klinken');
           return all ? this.getAudioData() : null;
         }
-        return { midi: d.midi, measures: d.order.map(([index, t]) => ({ index, t })), tempos: [], staves: this.getStaves() };
+        const dyn = (d.dynamics || []).map((x) => Object.assign({}, x, { index: x.m, index2: x.m2 }));
+        return { midi: d.midi, measures: d.order.map(([index, t]) => ({ index, t })), tempos: [], staves: this.getStaves(), dynamics: dyn };
       }
       const measures = [];
       for (const [id, t] of d.measures || []) {
@@ -2846,7 +2847,14 @@ class Engine {
         const info = doc.measureInfo.get(t.measure);
         if (info) tempos.push({ index: info.index, tstamp: t.tstamp, bpm: t.bpm });
       }
-      return { midi: d.midi, measures, tempos, staves: this.getStaves().filter((s) => !s.hidden) };
+      // dynamiek (tekens en vorken): maat-id → maatindex
+      const dynamics = [];
+      for (const x of d.dynamics || []) {
+        const a = doc.measureInfo.get(x.m);
+        const b = x.m2 != null ? doc.measureInfo.get(x.m2) : null;
+        if (a && (x.m2 == null || b)) dynamics.push(Object.assign({}, x, { index: a.index, index2: b ? b.index : null }));
+      }
+      return { midi: d.midi, measures, tempos, staves: this.getStaves().filter((s) => !s.hidden), dynamics };
     }, (err) => {
       if (!(err && (err.workerDied || err.fatal))) console.error('[engine] afspeelgegevens mislukt', err);
       return null;

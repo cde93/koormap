@@ -2339,6 +2339,54 @@ function doNoteQuery(m) {
   }
 }
 
+// Dynamiek voor het afspelen (Verovio zet die niet in het MIDI-bestand): tekens (p, f, …),
+// woorden (cresc., dim.) en vorken uit de MEI. → [{ m, k, ts, text } | { m, k, ts, form, m2, ts2 }]
+// m: rangnummer van de maat in het document (byId: het id van de maat), k: plek van de balk in
+// de balkvolgorde (= volgorde van de sporen), ts: tel in de maat.
+function audioDynamics(t, byId) {
+  const out = [];
+  let mei = '';
+  try { mei = t.getMEI({ scoreBased: true }) || ''; } catch (e) { if (isFatal(e)) throw e; return out; }
+  const order = new Map();
+  const reSd = /<staffDef\b[^>]*>/g;
+  for (let s = reSd.exec(mei); s; s = reSd.exec(mei)) {
+    const n = /\sn="(\d+)"/.exec(s[0]);
+    if (n && !order.has(n[1])) order.set(n[1], order.size);
+  }
+  const attr = (tag, name) => { const a = new RegExp('\\s' + name + '="([^"]*)"').exec(tag); return a ? a[1] : null; };
+  const ids = [];
+  const bodies = [];
+  const reM = /<measure\b([^>]*)>([\s\S]*?)<\/measure>/g;
+  for (let mm = reM.exec(mei); mm; mm = reM.exec(mei)) {
+    ids.push(attr(mm[1], 'xml:id') || '');
+    bodies.push(mm[2]);
+  }
+  const ref = (i) => (byId ? ids[i] : i);
+  const staves = (tag) => String(attr(tag, 'staff') || '').split(/\s+/).map((n) => order.get(n)).filter((k) => k != null);
+  for (let i = 0; i < bodies.length; i++) {
+    const body = bodies[i];
+    if (body.indexOf('<dynam') < 0 && body.indexOf('<hairpin') < 0 && body.indexOf('<dir') < 0) continue;
+    const reD = /<(dynam|dir)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+    for (let d = reD.exec(body); d; d = reD.exec(body)) {
+      const ts = Number(attr(d[2], 'tstamp'));
+      const text = d[3].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+      if (!isFinite(ts) || !text || text.length > 40) continue;
+      if (d[1] === 'dir' && !/cresc|dim|morendo|smorz/i.test(text)) continue;
+      for (const k of staves(d[2])) out.push({ m: ref(i), k, ts, text });
+    }
+    const reH = /<hairpin\b([^>]*?)\/?>/g;
+    for (let hp = reH.exec(body); hp; hp = reH.exec(body)) {
+      const ts = Number(attr(hp[1], 'tstamp'));
+      const form = attr(hp[1], 'form');
+      const t2 = /^(?:(\d+)m\s*\+\s*)?([\d.]+)$/.exec(attr(hp[1], 'tstamp2') || '');
+      if (!isFinite(ts) || !t2 || (form !== 'cres' && form !== 'dim')) continue;
+      const j = Math.min(bodies.length - 1, i + (Number(t2[1]) || 0));
+      for (const k of staves(hp[1])) out.push({ m: ref(i), k, ts, form, m2: ref(j), ts2: Number(t2[2]) });
+    }
+  }
+  return out;
+}
+
 // Afspeelgegevens van het volledig geladen stuk: het MIDI-bestand van Verovio (base64; één
 // spoor per balk, in balkvolgorde) en per maat het begintijdstip in ms. Alleen op verzoek
 // (afspelen); kost niets zolang er niet afgespeeld wordt.
@@ -2373,7 +2421,8 @@ function doAudio(m) {
         if (r != null) order.push([r, Number(ev.tstamp) || 0]);
       }
       console.info('[verovio-worker] afspeelgegevens met verborgen partijen klaar na ' + (Date.now() - t0) + ' ms');
-      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, count: rank.size, all: true } });
+      const dynamics = audioDynamics(tk2, false);
+      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, count: rank.size, all: true, dynamics } });
       return;
     } catch (e) {
       if (isFatal(e)) { post({ id: m.id, type: 'error', error: errText(e), fatal: true }); return; }
@@ -2389,7 +2438,9 @@ function doAudio(m) {
     const measures = [];
     for (const ev of map) if (ev && ev.measureOn) measures.push([String(ev.measureOn), Number(ev.tstamp) || 0]);
     console.info('[verovio-worker] afspeelgegevens klaar na ' + (Date.now() - t0) + ' ms');
-    post({ id: m.id, type: 'done', data: { key: cur.key, midi, measures, tempos: loadedTempos } });
+    const dynamics = audioDynamics(tk, true);
+    console.info('[verovio-worker] dynamiek: ' + dynamics.length + ' tekens en vorken (' + (Date.now() - t0) + ' ms in totaal)');
+    post({ id: m.id, type: 'done', data: { key: cur.key, midi, measures, tempos: loadedTempos, dynamics } });
   } catch (e) {
     post({ id: m.id, type: 'error', error: errText(e), fatal: isFatal(e) });
   }
