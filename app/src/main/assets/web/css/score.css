@@ -1154,6 +1154,12 @@
   position: absolute; pointer-events: none; font-size: 13px; line-height: 18px; padding: 0 5px;
   border-radius: 4px; background: var(--sv-accent); color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+.sv-play-loop { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sv-play-looptext:empty { display: none; }
+.sv-playloop { position: absolute; pointer-events: none; width: 3px; border-radius: 2px; background: var(--sv-accent); }
+.sv-playloop::before { content: ''; position: absolute; top: 0; border: 7px solid transparent; }
+.sv-playloop.is-begin::before { left: 3px; border-left-color: var(--sv-accent); }
+.sv-playloop.is-end::before { right: 3px; border-right-color: var(--sv-accent); }
 .sv-tempo-nudge { display: flex; gap: 6px; justify-content: center; margin: 6px 0; }
 .sv-tempo-nudge .sv-btn { flex: 1 1 0; min-width: 0; padding: 0 4px; }
 .sv-tempo-clear { display: block; width: 100%; margin-top: 8px; }

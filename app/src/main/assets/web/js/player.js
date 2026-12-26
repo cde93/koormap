@@ -41,6 +41,7 @@ const IC = {
   play: SVG('<path d="M8 5.5v13l11-6.5z"/>'),
   pause: SVG('<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/>'),
   restart: SVG('<path d="M6 5h2.4v14H6zM19 5.5v13L9.5 12z"/>'),
+  loop: SVG('<path d="M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"/>'),
   mixer: SVG('<path d="M5 3.5h2v6.2H5zM5 14.3h2v6.2H5zM11 3.5h2v2.2h-2zM11 10.3h2v10.2h-2zM17 3.5h2v9.2h-2zM17 17.3h2v3.2h-2z"/><rect x="3.5" y="10.2" width="5" height="3.6" rx="1"/><rect x="9.5" y="6.2" width="5" height="3.6" rx="1"/><rect x="15.5" y="13.2" width="5" height="3.6" rx="1"/>'),
 };
 
@@ -170,6 +171,8 @@ export function createPlayer(opts) {
   let curMeasure = -1;    // maatindex onder de cursor
   let cursorEl = null;
   let turning = false;
+  let prevAnchor = null;  // { ctx, pos }: het anker van vóór een sprong terug (herhalen), tot die sprong klinkt
+  let loop = null;        // herhalen: { a, b, an, bn } (maatindex en -naam; b == null: einde nog niet gezet)
   let useSamples = false;
   const PITCHES = [440, 415];
   let pitch = 440;        // stemming: a' in Hz (per stuk onthouden door score-view)
@@ -181,10 +184,14 @@ export function createPlayer(opts) {
   // ---- balk ----
   const playBtn = h('button', { type: 'button', class: 'sv-btn sv-icon sv-play-main', onclick: () => toggle() });
   const restartBtn = h('button', {
-    type: 'button', class: 'sv-btn sv-icon', title: 'Terug naar het begin van deze pagina', 'aria-label': 'Terug naar het begin van deze pagina',
+    type: 'button', class: 'sv-btn sv-icon',
     onclick: () => restart(),
   });
   restartBtn.innerHTML = IC.restart;
+  const loopText = h('span', { class: 'sv-play-looptext' });
+  const loopBtn = h('button', { type: 'button', class: 'sv-btn sv-play-loop', onclick: () => stepLoop() });
+  loopBtn.innerHTML = IC.loop;
+  loopBtn.append(loopText);
   const rateLabel = h('span', { class: 'sv-play-rate', text: '100%' });
   const slower = h('button', { type: 'button', class: 'sv-btn', title: 'Langzamer', 'aria-label': 'Langzamer', onclick: () => stepRate(-1) }, '−');
   const faster = h('button', { type: 'button', class: 'sv-btn', title: 'Sneller', 'aria-label': 'Sneller', onclick: () => stepRate(1) }, '+');
@@ -200,7 +207,7 @@ export function createPlayer(opts) {
   mixerBtn.hidden = typeof opts.openMixer !== 'function';
   const closeBtn = h('button', { type: 'button', class: 'sv-btn sv-primary sv-play-close', title: 'Afspelen sluiten', onclick: () => close() }, 'Klaar');
   bar.replaceChildren(
-    playBtn, restartBtn,
+    playBtn, restartBtn, loopBtn,
     h('div', { class: 'sv-play-tempo' }, slower, rateLabel, faster),
     partsEl, tempoBtn, pitchBtn, posEl, mixerBtn, closeBtn);
 
@@ -216,6 +223,17 @@ export function createPlayer(opts) {
     pitchBtn.textContent = 'a=' + pitch;
     pitchBtn.classList.toggle('is-active', pitch !== 440);
     pitchBtn.title = 'Stemming van dit stuk: a = ' + pitch + ' Hz' + (pitch === 415 ? ' (barok, een halve toon lager)' : '') + '. Tik om te wisselen.';
+    const on = !!(loop && loop.b != null);
+    const rt = on ? 'Terug naar het begin van de herhaling' : 'Terug naar het begin van het stuk';
+    restartBtn.title = rt;
+    restartBtn.setAttribute('aria-label', rt);
+    loopText.textContent = !loop ? '' : (on ? (loop.an === loop.bn ? loop.an : loop.an + '–' + loop.bn) : 'van ' + loop.an + ' …');
+    loopBtn.classList.toggle('is-active', !!loop);
+    const lt = !loop ? 'Een stuk herhalen: tik om het begin te zetten bij de aangewezen maat (anders de eerste maat in beeld)'
+      : (on ? 'Herhaalt maat ' + loop.an + ' tot en met ' + loop.bn + '. Tik om het herhalen uit te zetten.'
+        : 'Begin bij maat ' + loop.an + '. Wijs de laatste maat aan (lang drukken, bladeren mag) en tik nog eens.');
+    loopBtn.title = lt;
+    loopBtn.setAttribute('aria-label', lt);
   }
 
   function drawParts() {
@@ -448,6 +466,71 @@ export function createPlayer(opts) {
       stage.appendChild(e);
       markEls.push(e);
     }
+    if (loop) { // begin en einde van de herhaling: een vlag links van de eerste en rechts van de laatste maat
+      const pad = (g.staffHeight || 20) * 0.5;
+      const flag = (index, end) => {
+        const m = g.measures.find((x) => x.index === index);
+        if (!m) return;
+        const e = h('div', { class: 'sv-playloop ' + (end ? 'is-end' : 'is-begin') });
+        e.style.left = ((end ? m.x + m.w : m.x) - 1.5) + 'px';
+        e.style.top = (m.y - pad - 14) + 'px';
+        e.style.height = (m.h + 2 * pad + 14) + 'px';
+        stage.appendChild(e);
+        markEls.push(e);
+      };
+      flag(loop.a, false);
+      if (loop.b != null) flag(loop.b, true);
+    }
+  }
+
+  // ---- herhalen tussen twee maten ----
+  // → { A, B (s), first (maatindex) } of null als er geen (bruikbare) herhaling is
+  function loopSpan() {
+    if (!data || !loop || loop.b == null) return null;
+    const ms = data.measures;
+    const ia = ms.findIndex((m) => m.index === loop.a);
+    const ib = ms.findIndex((m) => m.index === loop.b);
+    if (ia < 0 || ib < 0 || ib < ia) return null;
+    const A = ms[ia].t;
+    const B = ib + 1 < ms.length ? ms[ib + 1].t : data.end;
+    return B - A > 0.15 ? { A, B, first: ms[ia].index } : null;
+  }
+  // De knop: eerste tik = begin, tweede tik = einde (en herhalen aan), derde tik = uit. De maat
+  // is de aangewezen maat (cursor in beeld), anders de eerste (begin) of laatste (einde) in beeld.
+  function stepLoop() {
+    if (!data || dataStale) { hint('Afspelen wordt nog voorbereid'); return; }
+    if (loop && loop.b != null) {
+      loop = null;
+      hint('Herhalen uit');
+    } else {
+      let g = null;
+      try { g = engine.getGeometry(); } catch (e) { g = null; }
+      const list = g && g.measures ? g.measures : [];
+      let idx = curMeasure >= 0 && list.some((m) => m.index === curMeasure) ? curMeasure : -1;
+      if (idx < 0 && list.length) {
+        idx = list[0].index;
+        if (loop) {
+          // de laatste maat van deze bladzijde; niet de maat die lichter onderaan staat en
+          // eigenlijk bij de volgende bladzijde hoort (overlappende bladzijden)
+          let k = list.length - 1;
+          try { while (k > 0 && engine.complete && engine.pageOfMeasure(list[k].index) > engine.page) k--; } catch (e) { /* negeren */ }
+          idx = list[k].index;
+        }
+      }
+      const at = data.measures.findIndex((m) => m.index === idx);
+      if (at < 0) { hint('Hier is geen maat om te herhalen'); return; }
+      const name = measureName(idx);
+      if (!loop) {
+        loop = { a: idx, b: null, an: name, bn: '' };
+        hint('Herhalen begint bij maat ' + name + '. Wijs de laatste maat aan en tik nog eens.');
+      } else {
+        if (at < data.measures.findIndex((m) => m.index === loop.a)) loop = { a: idx, b: loop.a, an: name, bn: loop.an };
+        else { loop.b = idx; loop.bn = name; }
+        hint(loop.an === loop.bn ? 'Herhaalt maat ' + loop.an : 'Herhaalt maat ' + loop.an + ' tot en met ' + loop.bn);
+      }
+    }
+    drawButtons();
+    drawMarks();
   }
   function editTempo() {
     const m = targetMeasure();
@@ -666,17 +749,44 @@ export function createPlayer(opts) {
   }
 
   function nowPos() {
-    return playing && ctx ? anchorPos + (ctx.currentTime - anchorCtx) * rate : pos;
+    if (!(playing && ctx)) return pos;
+    const dt = ctx.currentTime - anchorCtx;
+    if (dt >= 0) return anchorPos + dt * rate;
+    // het nieuwe anker klinkt nog niet: vlak na de start, of vlak voor een sprong terug
+    return prevAnchor ? prevAnchor.pos + (ctx.currentTime - prevAnchor.ctx) * rate : anchorPos;
+  }
+  function firstNoteFrom(t) {
+    const notes = data.notes;
+    let lo = 0;
+    let hi = notes.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (notes[mid].t < t - 0.0005) lo = mid + 1; else hi = mid; }
+    return lo;
   }
 
   function schedule() {
     if (!playing || !data) return;
-    const until = nowPos() + LOOKAHEAD * rate;
     const notes = data.notes;
-    while (nextNote < notes.length && notes[nextNote].t < until) {
-      const n = notes[nextNote++];
-      const when = anchorCtx + (n.t - anchorPos) / rate;
-      if (when > ctx.currentTime - 0.05) voice(n, Math.max(when, ctx.currentTime));
+    const span = loopSpan();
+    for (let guard = 0; guard < 6; guard++) {
+      const until = anchorPos + (ctx.currentTime - anchorCtx) * rate + LOOKAHEAD * rate;
+      // herhalen: alleen als we vóór het einde zitten (verder dan het einde begonnen = doorspelen)
+      const wrap = !!span && anchorPos < span.B - 0.001;
+      const lim = wrap ? Math.min(until, span.B) : until;
+      while (nextNote < notes.length && notes[nextNote].t < lim) {
+        let n = notes[nextNote++];
+        const when = anchorCtx + (n.t - anchorPos) / rate;
+        if (when > ctx.currentTime - 0.05) {
+          // een noot die over het einde heen klinkt, stopt daar
+          if (wrap && n.t + n.d > span.B) n = Object.assign({}, n, { d: Math.max(0.03, span.B - n.t) });
+          voice(n, Math.max(when, ctx.currentTime));
+        }
+      }
+      if (!wrap || until < span.B) break;
+      // het einde komt binnen bereik: naadloos verder plannen vanaf het begin
+      prevAnchor = { ctx: anchorCtx, pos: anchorPos };
+      anchorCtx += (span.B - anchorPos) / rate;
+      anchorPos = span.A;
+      nextNote = firstNoteFrom(span.A);
     }
     if (nowPos() > data.end + 0.3) { pause(); pos = 0; curMeasure = -1; clearCursor(); hint('Einde van het stuk'); }
   }
@@ -713,6 +823,16 @@ export function createPlayer(opts) {
       const g = engine.getGeometry();
       return !!(g && g.measures && g.measures.some((m) => m.index === index));
     } catch (e) { return false; }
+  }
+
+  // Maat `idx` in beeld brengen (zo nodig bladeren) en de cursor daar zetten.
+  function showMeasure(idx) {
+    if (idx < 0 || onPage(idx) || turning) { drawCursor(); return; }
+    turning = true;
+    clearCursor();
+    let pr;
+    try { pr = engine.showPage(engine.pageOfMeasure(idx)); } catch (e) { pr = null; }
+    Promise.resolve(pr).catch(() => {}).then(() => { turning = false; drawCursor(); });
   }
 
   function clearCursor() {
@@ -785,8 +905,14 @@ export function createPlayer(opts) {
     }
     if (destroyed || !open || playing) return;
     if (curMeasure >= 0 && !onPage(curMeasure)) curMeasure = -1;
-    // verder waar de cursor staat als die maat in beeld is, anders vanaf het begin van de pagina
-    if (curMeasure < 0 || !onPage(curMeasure)) {
+    // verder waar de cursor staat als die maat in beeld is; anders vanaf het begin van de
+    // herhaling, of zonder herhaling vanaf het begin van de pagina
+    const span = loopSpan();
+    if (span && (curMeasure < 0 || !onPage(curMeasure))) {
+      pos = span.A;
+      curMeasure = span.first;
+      showMeasure(curMeasure);
+    } else if (curMeasure < 0 || !onPage(curMeasure)) {
       const first = pageFirstMeasure();
       const t = first >= 0 ? timeOfMeasure(first) : null;
       pos = t != null ? t : 0;
@@ -799,11 +925,8 @@ export function createPlayer(opts) {
     silence();
     anchorCtx = ctx.currentTime + 0.06;
     anchorPos = pos;
-    const notes = data.notes;
-    let lo = 0;
-    let hi = notes.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (notes[mid].t < pos - 0.0005) lo = mid + 1; else hi = mid; }
-    nextNote = lo;
+    prevAnchor = null;
+    nextNote = firstNoteFrom(pos);
     playing = true;
     clearInterval(timer);
     timer = setInterval(schedule, TICK_MS);
@@ -863,11 +986,11 @@ export function createPlayer(opts) {
     const was = playing;
     if (was) pause();
     if (!data) return;
-    const first = pageFirstMeasure();
-    const t = first >= 0 ? timeOfMeasure(first) : null;
-    pos = t != null ? t : 0;
-    curMeasure = first;
-    drawCursor();
+    // naar het begin van de herhaling, of zonder herhaling naar het begin van het stuk
+    const span = loopSpan();
+    pos = span ? span.A : 0;
+    curMeasure = span ? span.first : (data.measures.length ? data.measures[0].index : -1);
+    showMeasure(curMeasure);
     if (was) start();
   }
 
