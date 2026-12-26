@@ -223,7 +223,22 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
 
   // ---- DOM ---------------------------------------------------------------
 
-  const titleEl = h('div', { class: 'sv-title', text: '' });
+  // Binnen een werk met delen is de naam een knop: naar een ander deel springen.
+  const titleEl = h('div', {
+    class: 'sv-title', text: '',
+    onclick: () => { if (titleEl.classList.contains('is-link')) toggleSwitch(titleEl, true); },
+    onkeydown: (e) => {
+      if (!titleEl.classList.contains('is-link') || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      toggleSwitch(titleEl, true);
+    },
+  });
+  let titleTip = '';
+  function setTitleTip(t) {
+    if (t != null) titleTip = t;
+    const link = titleEl.classList.contains('is-link');
+    titleEl.title = link ? [titleTip, 'naar een ander deel'].filter(Boolean).join(' — ') : titleTip;
+  }
   // Concert waarin dit stuk geopend is: nummer in de balk + balk met vorig/volgend stuk.
   let concert = null; // { id, name, items: [ScoreMeta], pos }
   const nrBtn = h('button', {
@@ -1144,6 +1159,28 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     try { display.focus({ preventScroll: true }); } catch (e) { /* niet kritiek */ }
   }
 
+  // Vaste werkbalk (instelling): de balk blijft staan en het partituurvlak begint eronder.
+  // 'Verbergen' haalt dan alleen de concertbalk weg.
+  let fixedH = -1;
+  function measureFixed() {
+    if (!el.classList.contains('toolbar-fixed')) return;
+    const row = toolbar.querySelector('.sv-row');
+    const r = row.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    if (!r.height) return;
+    const need = Math.ceil((el.classList.contains('toolbar-bottom') ? er.bottom - r.top : r.bottom - er.top) + 8);
+    if (need === fixedH) return;
+    fixedH = need;
+    el.style.setProperty('--sv-fixed', need + 'px');
+  }
+  const fixedRo = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measureFixed()) : null;
+  function setFixed(on) {
+    el.classList.toggle('toolbar-fixed', !!on);
+    if (!on) { fixedH = -1; el.style.removeProperty('--sv-fixed'); if (fixedRo) fixedRo.disconnect(); return; }
+    measureFixed();
+    if (fixedRo) fixedRo.observe(toolbar.querySelector('.sv-row'));
+  }
+
   function setToolbar(show) {
     el.classList.toggle('toolbar-hidden', !show);
     if (!show) closePopover();
@@ -1343,6 +1380,16 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     nrBtn.textContent = String(curNr);
     setTitle(nrBtn, name + ': ' + what + curNr + ' van ' + total + partBit + ' — snel wisselen');
     nrBtn.hidden = false;
+    // de naam: springen binnen het eigen werk (de delen van de bundel)
+    const parts = inRun ? info.filter((x) => x.g === me.g).length : 0;
+    concert.workName = !c ? name : (me.g.work ? me.g.work.name : '');
+    titleEl.classList.toggle('is-link', parts > 1);
+    if (parts > 1) {
+      titleEl.setAttribute('role', 'button');
+      titleEl.setAttribute('tabindex', '0');
+      titleEl.setAttribute('aria-haspopup', 'menu');
+    }
+    setTitleTip(null);
     const fill = (b, i, isPrev) => {
       const m = items[i];
       b.textContent = '';
@@ -1408,15 +1455,17 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     onSwitch(id, concert ? concert.id : null, at || '');
   }
 
-  function toggleSwitch(anchor) {
+  // onlyWork: alleen de delen van het eigen werk (tik op de naam)
+  function toggleSwitch(anchor, onlyWork) {
+    const kind = onlyWork ? 'parts' : 'switch';
     if (!popover.hidden) {
-      const was = popover.dataset.kind === 'switch';
+      const was = popover.dataset.kind === kind;
       closePopover();
       if (was) return;
     }
     if (!concert) return;
-    popover.dataset.kind = 'switch';
-    popover.setAttribute('aria-label', 'Snel wisselen binnen ' + concert.name);
+    popover.dataset.kind = kind;
+    popover.setAttribute('aria-label', 'Snel wisselen binnen ' + (onlyWork ? concert.workName : concert.name));
     // Een werk met delen staat als één regel in de lijst; tikken klapt de delen uit.
     const open = new Set();
     let curEl = null;
@@ -1437,6 +1486,16 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     const fill = () => {
       popover.textContent = '';
       curEl = null;
+      if (onlyWork) {
+        const mineG = concert.info[concert.pos].g;
+        popover.append(h('div', { class: 'sv-pop-title sv-switch-title', text: concert.workName }));
+        concert.items.forEach((x, j) => {
+          const inf = concert.info[j];
+          if (inf.g !== mineG) return;
+          popover.append(item(j, String(inf.k + 1), (inf.short || inf.title).replace(/^\d+\.\s*/, ''), false));
+        });
+        return;
+      }
       popover.append(h('div', { class: 'sv-pop-title sv-switch-title', text: concert.name }));
       const seen = new Set();
       concert.items.forEach((m, i) => {
@@ -1790,7 +1849,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   function onDocPointerDown(e) {
     if (popover.hidden) return;
     if (popover.contains(e.target) || partBtn.contains(e.target) || pageLabel.contains(e.target) ||
-        moreBtn.contains(e.target) || nrBtn.contains(e.target) || cChip.contains(e.target)) return;
+        moreBtn.contains(e.target) || nrBtn.contains(e.target) || cChip.contains(e.target) || titleEl.contains(e.target)) return;
     closePopover();
   }
   document.addEventListener('pointerdown', onDocPointerDown, true);
@@ -2052,7 +2111,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       .then((m) => {
         if (!destroyed && m) {
           titleEl.textContent = m.title || '';
-          titleEl.title = [m.title, m.composer].filter(Boolean).join(' — ');
+          setTitleTip([m.title, m.composer].filter(Boolean).join(' — '));
         }
       })
       .catch((e) => console.error('[score-view] updateMeta mislukt', e));
@@ -2067,7 +2126,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       isPdf = !!(meta && meta.kind === 'pdf');
       if (meta) {
         titleEl.textContent = meta.title || '';
-        titleEl.title = [meta.title, meta.composer].filter(Boolean).join(' — ');
+        setTitleTip([meta.title, meta.composer].filter(Boolean).join(' — '));
       }
       if (isPdf) {
         el.classList.add('sv-pdf');
@@ -2101,6 +2160,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       const dimLevel = Number(settings.dimLevel);
       if (dimLevel >= 0.2 && dimLevel <= 1) el.style.setProperty('--sv-dim', String(dimLevel));
       el.classList.toggle('toolbar-bottom', settings.toolbarPos === 'onder');
+      setFixed(settings.toolbarFixed === true);
       playBtn.hidden = isPdf || settings.audio === false;
       // PDF heeft een eigen zoom: 100% = hele pagina passend.
       // Elk stuk onthoudt zijn eigen zoom; anders de algemene beginwaarde.
@@ -2313,6 +2373,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         if (d.el.parentNode) d.el.parentNode.removeChild(d.el);
       }
       if (ro) ro.disconnect();
+      if (fixedRo) fixedRo.disconnect();
       window.removeEventListener('resize', onWinResize);
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', onVisibility);

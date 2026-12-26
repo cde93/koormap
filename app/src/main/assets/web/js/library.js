@@ -1038,6 +1038,7 @@ export function mountLibrary(root, { onOpen }) {
             toggle('Lege balken weglaten', 'Partijen die een hele regel niets hebben, worden in die regel niet getoond.', 'hideEmptyStaves')),
           card('Balken in de partituur',
             row('Werkbalk', 'Waar de werkbalk staat.', h('div', { class: 'seg' }, posBtns)),
+            toggle('Werkbalk altijd in beeld', 'De werkbalk verdwijnt niet en krijgt een eigen strook; de partituur begint eronder en is dus iets lager.', 'toolbarFixed'),
             toggle('Concertbalk', 'Balk met het vorige en volgende stuk van het concert.', 'concertBar')),
         ]],
         ['afspelen', 'Afspelen', 'De partituur laten horen om in te studeren.', [
