@@ -380,3 +380,23 @@ Alleen bij muzieknotatie en alleen met de worker.
   647 MB. Op de tablet nog niet gemeten; mogelijk is daar een grens nodig (boven een bepaalde
   omvang geen overlap).
 - Niet getest: tablet en telefoon, op het gehoor.
+
+**Gewijzigde noten bij overlappende bladzijden (26-12):**
+
+- De onthouden indeling hangt niet meer af van de nootwijzigingen (`ovKey` in `engine.js`): een
+  gewijzigde noot laat niet opnieuw meten. De bladzijdewissels liggen vast, dus een andere
+  toonhoogte verplaatst geen maat.
+- **Verovio loopt vast (wasm `null function`) na `tk.edit` + `redoPagePitchPosLayout` als daarna
+  bladzijden in willekeurige volgorde gezet worden.** Bij overlap gebeurt dat altijd (er wordt
+  steeds een tussenbladzijde overgeslagen). Daarom gaan nootwijzigingen daar niet meer via
+  `tk.edit`: `bake()` zet toonhoogte, octaaf en voorteken in de MEI-tekst en die wordt ingelezen.
+  Na een nieuwe wijziging wordt elk deel bij de eerstvolgende bladzijde opnieuw ingelezen
+  (`ovReload`, `cur.ov.dirty`).
+- Stresstest (`stress()` in `_test/ov-test.js`): veel wijzigingen, 600 willekeurige bladzijden,
+  ook met wijzigingen tussendoor, verse en onthouden indeling: geen uitval.
+- **Open punt, ook op main:** dezelfde vastloper treedt op bij de gewone indeling (8 gewijzigde
+  noten, binnen 7 willekeurige sprongen; zonder wijzigingen 200 sprongen goed). Daarna draait
+  alles op de hoofdthread verder en ook daar mislukt het tekenen. Zelfde oplossing ligt voor de
+  hand (wijzigingen in de tekst, opnieuw inlezen), maar kost bij de gewone indeling een keer
+  inlezen per wijziging.
+- De worker meldt nu bij een fatale fout waar het misging, en de engine bij welke opdracht.

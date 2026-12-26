@@ -53,11 +53,18 @@ function errText(e) {
 }
 
 // Een wasm-abort (geheugen, interne fout) maakt de module onbruikbaar.
+let fatalSeen = false;
 function isFatal(e) {
   if (!e) return false;
-  if (e.fatal) return true;
-  if (typeof WebAssembly !== 'undefined' && WebAssembly.RuntimeError && e instanceof WebAssembly.RuntimeError) return true;
-  return /Aborted\(|out of memory|RuntimeError/i.test(errText(e));
+  const fatal = !!e.fatal ||
+    (typeof WebAssembly !== 'undefined' && WebAssembly.RuntimeError && e instanceof WebAssembly.RuntimeError) ||
+    /Aborted\(|out of memory|RuntimeError/i.test(errText(e));
+  if (fatal && !fatalSeen) {
+    // één keer vastleggen waar het misging: daarna is de module onbruikbaar
+    fatalSeen = true;
+    try { console.warn('[verovio-worker] fatale fout: ' + errText(e) + '\n' + (e.stack || '') + '\nwaar: ' + (new Error('hier').stack || '')); } catch (x) { /* negeren */ }
+  }
+  return fatal;
 }
 
 function pause() {
@@ -836,7 +843,14 @@ function makeNoteEditor(getTk) {
     return a.pname === b.pname && a.oct === b.oct && (a.accid || '') === (b.accid || '');
   }
 
+  let bakeTo = null; // Map id → { attribuut: waarde } tijdens bake()
   function set(id, attribute, value) {
+    if (bakeTo) {
+      let o = bakeTo.get(id);
+      if (!o) bakeTo.set(id, (o = {}));
+      o[attribute] = String(value);
+      return true;
+    }
     let ok = false;
     try {
       ok = !!getTk().edit({ action: 'set', param: { elementId: id, attribute, value: String(value) } });
@@ -852,7 +866,7 @@ function makeNoteEditor(getTk) {
     const todo = [];
     if (!ready) return todo;
     for (const [key, e] of desired) {
-      if (failed.has(key) || pageOfEdit(e) !== page) continue;
+      if (failed.has(key) || (page > 0 && pageOfEdit(e) !== page)) continue;
       const rec = resolve(e);
       if (!rec) continue;
       const a = applied.get(key);
@@ -863,7 +877,7 @@ function makeNoteEditor(getTk) {
     }
     for (const [key, a] of applied) {
       if (desired.has(key) || failed.has(key)) continue;
-      if ((pageOf(a.rec.local) | 0) === page) todo.push({ key, rec: a.rec, e: null });
+      if (page <= 0 || (pageOf(a.rec.local) | 0) === page) todo.push({ key, rec: a.rec, e: null });
     }
     return todo;
   }
@@ -950,6 +964,12 @@ function makeNoteEditor(getTk) {
     render(page) {
       const tk = getTk();
       const p = page | 0 || 1;
+      if (cur && cur.ov) {
+        // overlappende bladzijden: alles zit al in de ingelezen tekst (bake), zie ovReload
+        const out = tk.renderToSVG(p, false);
+        lastRendered = p;
+        return out;
+      }
       const todo = workFor(p);
       if (todo.length || unfixed.has(p)) {
         if (lastRendered !== p) tk.renderToSVG(p, false);
@@ -968,6 +988,42 @@ function makeNoteEditor(getTk) {
     },
     // Een ander deel van de code heeft zelf gerenderd of de layout gewijzigd.
     touch() { lastRendered = 0; },
+    // Overlappende bladzijden: zet alle gewenste wijzigingen van het hele document in de
+    // MEI-tekst zelf (toonhoogte, octaaf, voorteken) en geeft die tekst terug om in te lezen.
+    // Verovio's eigen bewerkfunctie (tk.edit) blijft dan buiten spel: bij opgelegde
+    // bladzijdewissels loopt Verovio daarna vast bij het zetten van een latere bladzijde.
+    // Dit document is daarna 'vers ingelezen met alles toegepast'.
+    bake(text) {
+      applied = new Map();
+      failed = new Set();
+      unfixed = new Set();
+      lastRendered = 0;
+      if (!ready) return text;
+      const patch = new Map();
+      bakeTo = patch;
+      try {
+        for (const w of workFor(0)) applyOne(w);
+      } finally {
+        bakeTo = null;
+      }
+      if (!patch.size) return text;
+      let hit = 0;
+      const out = text.replace(/<(?:note|accid)\b[^>]*>/g, (tag) => {
+        const o = patch.get(neAttr(tag, 'xml:id'));
+        if (!o) return tag;
+        hit++;
+        let t = tag;
+        for (const name of Object.keys(o)) {
+          const val = o[name];
+          const re = new RegExp('\\s' + name + '\\s*=\\s*(?:"[^"]*"|\'[^\']*\')');
+          if (re.test(t)) t = val === '' ? t.replace(re, '') : t.replace(re, ' ' + name + '="' + val + '"');
+          else if (val !== '') t = t.replace(/\s*(\/?)>$/, ' ' + name + '="' + val + '"$1>');
+        }
+        return t;
+      });
+      if (hit !== patch.size) console.warn('[noten] ' + (patch.size - hit) + ' van ' + patch.size + ' gewijzigde noten niet gevonden in de tekst');
+      return out;
+    },
     // Toegepaste wijzigingen: [{ id, measure, staff, layer, index, overlay }]
     // (overlay = 's'|'f'|'n' als er een teken nodig is maar de noot geen accid-kind heeft).
     marks() {
@@ -1520,6 +1576,7 @@ function render(page) {
   const o = cur.ov;
   if (!o) return dedupeTempo(ne.render(page));
   const k = clamp(page | 0 || 1, 1, o.P);
+  if (o.dirty[o.unit[k]]) ovReload(o.unit[k]);
   const svg = dedupeTempo((o.unit[k] ? neB : neA).render(o.native[k]));
   if (!o.seen.has(k)) {
     o.seen.add(k);
@@ -1530,6 +1587,18 @@ function render(page) {
     }
   }
   return ovDim(svg, o, k);
+}
+
+// Een deel (0 = A, 1 = B) opnieuw inlezen met alle toonhoogtewijzigingen in de tekst. Nodig na
+// een nieuwe wijziging: bijwerken van een al gezet document verdraagt Verovio hier niet.
+function ovReload(u) {
+  const o = cur.ov;
+  const t = u ? tkB : tk;
+  const ed = u ? neB : neA;
+  let good = false;
+  try { good = t.loadData(ed.bake(o.mei[u])); } catch (e) { if (isFatal(e)) throw e; good = false; }
+  if (!good) throw new Error('overlap: opnieuw inlezen mislukt');
+  o.dirty[u] = false;
 }
 
 // Toegepaste toonhoogtewijzigingen (bij overlappende bladzijden: van beide delen).
@@ -1866,11 +1935,22 @@ async function ovBuild(job, xml, hk, superseded) {
       pageOf: (i) => (i >= 0 && i < total ? natB[i] : 0),
     });
     neB.setDesired(desiredEdits);
+    // Toonhoogtewijzigingen: in de tekst zelf zetten en die inlezen (zie bake).
+    for (let u = 0; u < 2; u++) {
+      const baked = (u ? neB : neA).bake(docs[u].mei);
+      if (baked === docs[u].mei) continue;
+      let good = false;
+      try { good = units[u].loadData(baked); } catch (e) { if (isFatal(e)) throw e; good = false; }
+      if (!good || (units[u].getPageCount() | 0) !== docs[u].pages) {
+        console.warn('[verovio-worker] overlap: stuk met gewijzigde noten niet te lezen');
+        return null;
+      }
+    }
     const tall = [false];
     for (let k = 0; k < P; k++) tall.push(!!layout.tall[k]);
     cur = {
       key: cur.key, phase: 'ovbuild', srcKey, hk,
-      ov: { n: N, P, starts: layout.starts, ends: layout.ends, unit, native, disp, ids: data.measureIds, tall, debug: !!job.ovDebug, seen: new Set() },
+      ov: { n: N, P, starts: layout.starts, ends: layout.ends, unit, native, disp, ids: data.measureIds, tall, debug: !!job.ovDebug, seen: new Set(), mei: [docs[0].mei, docs[1].mei], dirty: [false, false] },
     };
     tSet += Date.now() - ts;
     if (cached) break;
@@ -2148,7 +2228,9 @@ function doNotes(m) {
       // bladzijden van de twee delen → getoonde bladzijden
       const shown = new Set();
       for (const p of changed) { const d = cur.ov.disp[0].get(p); if (d) shown.add(d); }
-      for (const p of neB.setDesired(desiredEdits)) { const d = cur.ov.disp[1].get(p); if (d) shown.add(d); }
+      const chB = neB.setDesired(desiredEdits);
+      for (const p of chB) { const d = cur.ov.disp[1].get(p); if (d) shown.add(d); }
+      if (changed.size || chB.size) { cur.ov.dirty[0] = true; cur.ov.dirty[1] = true; }
       changed = shown;
     }
     const page = m.page | 0;

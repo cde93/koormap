@@ -179,7 +179,7 @@ function workerFailed(st, err) {
   st.error = err;
   workerBroken = err || new Error('Verovio-worker niet beschikbaar');
   dropIdle(st);
-  console.warn('[engine] Verovio-worker niet beschikbaar; Verovio draait verder op de hoofdthread.', err);
+  console.warn('[engine] Verovio-worker niet beschikbaar' + (err && err.cmd ? ' (bij opdracht "' + err.cmd + '")' : '') + '; Verovio draait verder op de hoofdthread.', err);
   try { if (st.w) st.w.terminate(); } catch (e) { /* negeren */ }
   const pend = Array.from(st.pending.values());
   st.pending.clear();
@@ -204,6 +204,7 @@ function onWorkerMessage(st, m) {
   if (m.type === 'error') {
     const err = new Error(m.error || 'Onbekende fout in Verovio');
     err.fatal = !!m.fatal;
+    err.cmd = p.cmd || '';
     err.filterFailed = !!m.filterFailed;
     p.reject(err);
     // wasm-abort: de worker is onbruikbaar; vanaf nu de hoofdthread
@@ -222,7 +223,7 @@ function callWorker(st, cmd, payload, onProgress) {
   }
   const id = ++msgId;
   return new Promise((resolve, reject) => {
-    st.pending.set(id, { resolve, reject, onProgress });
+    st.pending.set(id, { resolve, reject, onProgress, cmd });
     try {
       st.w.postMessage(Object.assign({}, payload || {}, { id, cmd }));
     } catch (e) {
@@ -1660,13 +1661,17 @@ class Engine {
     const anchor = clamp(Math.round(spec.anchor || 0), 0, Math.max(0, total - 1));
     const preview = this._big ? { start: anchor, count: PREVIEW_MEASURES } : null;
     const hidden = Array.from(this._hidden);
-    const layoutKey = this._appliedKey + '|' + hidden.map(String).sort().join(',') + '|' + this._srcXml.length +
-      '|' + JSON.stringify(this._noteEdits || []).length;
+    const baseKey = this._appliedKey + '|' + hidden.map(String).sort().join(',') + '|' + this._srcXml.length;
+    const layoutKey = baseKey + '|' + JSON.stringify(this._noteEdits || []).length;
+    // Overlappende bladzijden: gewijzigde noten tellen niet mee. De bladzijdewissels liggen vast,
+    // dus een andere toonhoogte verplaatst geen maat; en bij het meten doen de wijzigingen niet
+    // mee. Wordt een bladzijde er te hoog door, dan vangt de controle bij het tekenen dat op.
+    const ovKey = baseKey;
     const payload = {
       breaks: preview && !overlap ? this._loadBreaks(layoutKey) : null,
       overlap,
       ovDebug: !!this._layout.ovDebug, // alleen voor de proefopstelling: vangnet uit
-      ovCache: overlap ? this._loadOv(layoutKey) : null,
+      ovCache: overlap ? this._loadOv(ovKey) : null,
       srcKey: this._srcKey,
       hidden,
       options,
@@ -1733,7 +1738,7 @@ class Engine {
           return;
         }
         if (this._big) this._saveBreaks(layoutKey, m.data && m.data.breaks);
-        if (overlap && m.data && m.data.ov && !(this._loadOv(layoutKey))) this._saveOv(layoutKey, m.data.ov);
+        if (overlap && m.data && m.data.ov && !(this._loadOv(ovKey))) this._saveOv(ovKey, m.data.ov);
         if (first) {
           try { installFirst(m.data, 'full'); } catch (e) { failFirst(e); }
           return;
