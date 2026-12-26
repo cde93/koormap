@@ -418,6 +418,9 @@ export function createPlayer(opts) {
     if (!data) return;
     const on = !!data.dyn && !(typeof opts.dynamics === 'function' && opts.dynamics() === false);
     const curves = on ? data.dyn.curves : [];
+    // verschil tussen zacht en hard: 1 = de tabel, 0 = alles even hard, 2 = twee keer zo groot
+    let range = typeof opts.dynRange === 'function' ? Number(opts.dynRange()) : 1;
+    range = isFinite(range) ? Math.min(2, Math.max(0, range)) : 1;
     // een partij zonder eigen tekens volgt de eerste partij die ze wel heeft
     const fallback = curves.find((c) => !!c) || null;
     const level = (pts, tick) => {
@@ -436,9 +439,9 @@ export function createPlayer(opts) {
       const lv = Math.min(8, Math.max(1, level(pts, n.tick)));
       const i = Math.floor(lv);
       const db = DYN_DB[i] + (DYN_DB[Math.min(8, i + 1)] - DYN_DB[i]) * (lv - i);
-      let g = Math.pow(10, db / 20);
+      let g = Math.pow(10, Math.min(8, db * range) / 20); // boven +8 dB knijpt de begrenzer toch af
       const acc = data.dyn.accents[pi];
-      if (acc && acc.some((t) => Math.abs(t - n.tick) <= data.div / 16)) g *= 1.45;
+      if (acc && acc.some((t) => Math.abs(t - n.tick) <= data.div / 16)) g *= Math.pow(1.45, Math.min(1.5, range));
       n.g = g;
     }
   }

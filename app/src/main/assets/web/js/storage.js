@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS = {
   audioSoft: 0.3, // volume van een zacht gezette partij bij afspelen (0,05–0,9 van voluit)
   audioOthersSoft: false, // bij afspelen: de andere partijen dan de eigen beginnen op zacht
   audioDynamics: true, // bij afspelen: p, f, cresc. en vorken laten horen (uit: alles even hard)
+  audioDynRange: 1, // verschil tussen zacht en hard bij afspelen (0–2; 1 = gewoon)
   audioPitch: 440, // stemming bij afspelen (a' in Hz) voor stukken zonder eigen keuze: 440 of 415
   pageOverlap: 1, // zoveel maten van het eind van een bladzijde staan ook op de volgende (0 = uit)
   hideEmptyStaves: true, // balken die een hele regel leeg zijn weglaten

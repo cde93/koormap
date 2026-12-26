@@ -673,6 +673,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           partSounds,
           othersSoft: () => settings.audioOthersSoft === true,
           dynamics: () => settings.audioDynamics !== false,
+          dynRange: () => (settings.audioDynRange == null ? 1 : Number(settings.audioDynRange)),
           playHidden,
           openMixer,
           tempos: () => (doc && doc.tempos) || {},

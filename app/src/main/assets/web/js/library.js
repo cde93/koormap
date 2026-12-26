@@ -1022,6 +1022,17 @@ export function mountLibrary(root, { onOpen }) {
         softTimer = setTimeout(() => save({ audioSoft: Number(soft.value) / 100 }), 250);
       });
 
+      // Afspelen: verschil tussen zacht en hard (0–200% van de gewone dynamiek).
+      const dynPct = Math.round(Math.min(2, Math.max(0, s.audioDynRange == null ? 1 : Number(s.audioDynRange) || 0)) * 100);
+      const dynOut = h('span', { class: 'set-value' }, dynPct + '%');
+      const dynR = h('input', { type: 'range', min: '0', max: '200', step: '10', value: String(dynPct), id: 'set-dynrange', class: 'set-range' });
+      let dynTimer = null;
+      dynR.addEventListener('input', () => {
+        dynOut.textContent = dynR.value + '%';
+        clearTimeout(dynTimer);
+        dynTimer = setTimeout(() => save({ audioDynRange: Number(dynR.value) / 100 }), 250);
+      });
+
       // Dimmen van de andere partijen: 0 = niet dimmen, 80 = bijna onzichtbaar.
       // Opgeslagen als dekking (dimLevel, 0,2–1).
       const dimPct = Math.round((1 - Math.min(1, Math.max(0.2, Number(s.dimLevel) || 0.58))) * 100);
@@ -1053,7 +1064,8 @@ export function mountLibrary(root, { onOpen }) {
             toggle('Afspeelknop', 'Laat de partituur horen om in te studeren, met tempo en volume per partij. Uit: de knop verdwijnt en er wordt niets voor geladen.', 'audio'),
             row('Klank', 'Zangstemmen als één koor, als apart vrouwen- en mannenkoor, of alles als eenvoudige toon. De begeleiding is piano.', h('div', { class: 'seg' }, sndBtns), { stack: true }),
             row('Stemming', 'Toonhoogte van de a voor stukken waarbij je nog niets gekozen hebt. Per stuk stel je het in met de knop a=440 in de afspeelbalk; dat wordt bij het stuk onthouden.', h('div', { class: 'seg' }, pitBtns), { stack: true }),
-            toggle('Dynamiek laten horen', 'Zacht en hard uit de partituur (p, f, cresc., dim. en de vorken) klinken mee. Uit: alles klinkt even hard.', 'audioDynamics')),
+            toggle('Dynamiek laten horen', 'Zacht en hard uit de partituur (p, f, cresc., dim. en de vorken) klinken mee. Uit: alles klinkt even hard.', 'audioDynamics'),
+            row(['Verschil tussen zacht en hard ', dynOut], '100% is gewoon. Lager: zacht en hard liggen dichter bij elkaar. Hoger: het verschil is groter.', dynR, { stack: true })),
           card('Volume per partij',
             row(['Zacht gezette partij ', softOut], 'Hoe hard een partij nog klinkt als je die in de afspeelbalk op zacht zet. 100% is voluit.', soft, { stack: true })),
         ]],
