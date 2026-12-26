@@ -1193,3 +1193,28 @@
 
 /* Overlappende bladzijden: maten die bovenaan de volgende bladzijde terugkomen, lichter. */
 .score-stage g.kb-ov { opacity: 0.4; }
+
+/* ---- naam als knop: naar een ander deel van het werk ---------------------- */
+.sv-title.is-link { cursor: pointer; border-radius: 8px; position: relative; padding-right: 22px; height: 44px; line-height: 44px; }
+.sv-title.is-link::after {
+  content: ""; position: absolute; right: 7px; top: 50%; margin-top: -2px; width: 0; height: 0;
+  border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid currentColor; opacity: 0.6;
+}
+@media (max-width: 599px) { .sv-title.is-link { height: 28px; line-height: 28px; } }
+.sv-title.is-link:hover { background: rgba(127, 127, 127, 0.22); }
+.sv-title.is-link:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 1px; }
+
+/* ---- werkbalk altijd in beeld (instelling) --------------------------------- */
+/* De balk blijft staan; het partituurvlak krijgt een eigen strook erboven of eronder. */
+.score-view.toolbar-fixed .sv-toolbar,
+.score-view.toolbar-fixed.toolbar-hidden .sv-toolbar { display: block; }
+.score-view.toolbar-fixed.toolbar-bottom .sv-toolbar,
+.score-view.toolbar-fixed.toolbar-bottom.toolbar-hidden .sv-toolbar { display: flex; }
+.score-view.toolbar-fixed .sv-expand,
+.score-view.toolbar-fixed .sv-collapse { display: none; }
+.score-view.toolbar-fixed:not(.toolbar-bottom) .sv-main { padding-top: var(--sv-fixed, 68px); }
+.score-view.toolbar-fixed.toolbar-bottom .sv-main { padding-bottom: var(--sv-fixed, 68px); }
+.score-view.toolbar-fixed.toolbar-bottom .sym-panel:not(.sym-top),
+.score-view.toolbar-fixed.toolbar-bottom.toolbar-hidden .sym-panel:not(.sym-top) { bottom: calc(var(--sv-fixed, 68px) + 8px); }
+.score-view.toolbar-fixed.toolbar-bottom .sv-bgnote,
+.score-view.toolbar-fixed.toolbar-bottom.toolbar-hidden .sv-bgnote { bottom: calc(var(--sv-fixed, 68px) + 12px); }

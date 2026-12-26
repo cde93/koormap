@@ -1045,6 +1045,7 @@ export function mountLibrary(root, { onOpen }) {
             row('Maten herhalen op de volgende bladzijde', 'De laatste maten van een bladzijde staan ook bovenaan de volgende, zodat je om het hoekje kunt kijken. Onderaan de bladzijde zijn ze lichter getekend. Alleen bij muzieknotatie.', ovSel, { label: true })),
           card('Balken in de partituur',
             row('Werkbalk', 'Waar de werkbalk staat.', h('div', { class: 'seg' }, posBtns)),
+            toggle('Werkbalk altijd in beeld', 'De werkbalk verdwijnt niet en krijgt een eigen strook; de partituur begint eronder en is dus iets lager.', 'toolbarFixed'),
             toggle('Concertbalk', 'Balk met het vorige en volgende stuk van het concert.', 'concertBar')),
         ]],
         ['afspelen', 'Afspelen', 'De partituur laten horen om in te studeren.', [

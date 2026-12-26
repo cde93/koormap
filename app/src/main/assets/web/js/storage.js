@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   orientation: 'auto', // schermstand in de Android-app: 'auto', 'staand' of 'liggend'
   sortBy: 'title', // extra veld (bibliotheek)
   concertBar: true, // balk met vorig/volgend stuk in de partituur
+  toolbarFixed: false, // werkbalk blijft altijd staan en neemt eigen ruimte in
   audio: true, // afspeelknop in de partituur (uit: de speler wordt nooit geladen)
   audioSound: 'echt', // klank bij afspelen: 'echt' (opgenomen piano en koor) of 'toon' (oefentoon)
   audioSoft: 0.3, // volume van een zacht gezette partij bij afspelen (0,05–0,9 van voluit)
