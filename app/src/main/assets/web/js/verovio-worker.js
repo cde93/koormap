@@ -615,6 +615,7 @@ function makeNoteEditor(getTk) {
   let applied = new Map();  // positiesleutel → { rec, e, cur: { pname, oct, accid }, sign }
   let failed = new Set();   // sleutels waarvan de bewerking mislukte (tot de volgende lading)
   let unfixed = new Set();  // pagina's die nog redoPagePitchPosLayout nodig hebben
+  let baked = false;        // de wijzigingen zitten in de ingelezen tekst (zie bake)
   let lastRendered = 0;
   const warned = new Set();
 
@@ -915,6 +916,7 @@ function makeNoteEditor(getTk) {
       lastRendered = 0;
       if (o.keep && ready) {
         unfixed = new Set();
+        if (baked) return;
         for (const a of applied.values()) {
           const p = pageOf(a.rec.local) | 0;
           if (p > 0) unfixed.add(p);
@@ -939,6 +941,7 @@ function makeNoteEditor(getTk) {
       applied = new Map();
       failed = new Set();
       unfixed = new Set();
+      baked = false;
       ready = true;
     },
     // Nieuwe gewenste lijst. → Set met pagina's (van dit document) die opnieuw moeten.
@@ -964,8 +967,8 @@ function makeNoteEditor(getTk) {
     render(page) {
       const tk = getTk();
       const p = page | 0 || 1;
-      if (cur && cur.ov) {
-        // overlappende bladzijden: alles zit al in de ingelezen tekst (bake), zie ovReload
+      if (baked || (cur && cur.ov)) {
+        // alles zit al in de ingelezen tekst (bake), zie plainBake en ovReload
         const out = tk.renderToSVG(p, false);
         lastRendered = p;
         return out;
@@ -988,10 +991,27 @@ function makeNoteEditor(getTk) {
     },
     // Een ander deel van de code heeft zelf gerenderd of de layout gewijzigd.
     touch() { lastRendered = 0; },
-    // Overlappende bladzijden: zet alle gewenste wijzigingen van het hele document in de
-    // MEI-tekst zelf (toonhoogte, octaaf, voorteken) en geeft die tekst terug om in te lezen.
-    // Verovio's eigen bewerkfunctie (tk.edit) blijft dan buiten spel: bij opgelegde
-    // bladzijdewissels loopt Verovio daarna vast bij het zetten van een latere bladzijde.
+    // De MEI-tekst van dit document (zonder wijzigingen).
+    text() { return ready ? mei : ''; },
+    // Zijn er gewenste wijzigingen die in dit document vallen?
+    wants() {
+      if (!ready) return false;
+      for (const e of desired.values()) { const l = e.measure - offset; if (l >= 0 && l < count) return true; }
+      return false;
+    },
+    get baked() { return baked; },
+    // Het document is weer zonder wijzigingen ingelezen: terug naar bewerken per bladzijde.
+    unbake() {
+      applied = new Map();
+      failed = new Set();
+      unfixed = new Set();
+      baked = false;
+      lastRendered = 0;
+    },
+    // Zet alle gewenste wijzigingen van het hele document in de MEI-tekst zelf (toonhoogte,
+    // octaaf, voorteken) en geeft die tekst terug om in te lezen. Verovio's eigen
+    // bewerkfunctie (tk.edit) blijft dan buiten spel: daarna loopt Verovio vast zodra de
+    // bladzijden in willekeurige volgorde gezet worden.
     // Dit document is daarna 'vers ingelezen met alles toegepast'.
     bake(text) {
       applied = new Map();
@@ -999,6 +1019,7 @@ function makeNoteEditor(getTk) {
       unfixed = new Set();
       lastRendered = 0;
       if (!ready) return text;
+      baked = true;
       const patch = new Map();
       bakeTo = patch;
       try {
@@ -1552,6 +1573,10 @@ function scanDoc(pageCount, ctx) {
   });
   ne.setDesired(desiredEdits);
   mei = null;
+  if (!cur.ov && !c.table) {
+    // voor plainBake: de indeling van dit document (text = MEI met die wissels, zodra nodig)
+    cur.plain = { pages, n: r.ids.length, pageCount, options: null, text: '' };
+  }
   return {
     pageCount,
     measureIds: r.ids,
@@ -1587,6 +1612,55 @@ function render(page) {
     }
   }
   return ovDim(svg, o, k);
+}
+
+// Gewone indeling: het geladen document opnieuw inlezen met alle toonhoogtewijzigingen in de
+// tekst, met dezelfde regel- en bladzijdewissels als nu (opgelegd), zodat er niets verschuift.
+// → true als het document nu 'gebakken' is; false = wijzigingen per bladzijde (oude weg).
+function plainBake(options) {
+  const st = cur.plain;
+  if (!st || cur.ov || !ne.ready) return false;
+  if (options) st.options = options;
+  if (!st.options) return false;
+  if (!ne.baked && !ne.wants()) return false;
+  if (!st.text) {
+    const lay = st.pageCount > 0 ? layoutBreaks(st.n, st.pages) : null;
+    if (!lay) { console.warn('[noten] indeling niet te lezen; wijzigingen per bladzijde'); return false; }
+    const base = ne.text().replace(/<(?:pb|sb)\b[^>]*\/>/g, '');
+    const marks = [];
+    const reM = /<measure(?=[\s>\/])/g;
+    for (let m = reM.exec(base); m; m = reM.exec(base)) marks.push(m.index);
+    if (marks.length !== st.n) { console.warn('[noten] maten niet te tellen; wijzigingen per bladzijde'); return false; }
+    const tok = new Uint8Array(st.n);
+    for (const i of lay.sys) tok[i] = 1;
+    for (const i of lay.pg) tok[i] = 2;
+    const out = [];
+    let pos = 0;
+    for (let i = 1; i < st.n; i++) {
+      if (!tok[i]) continue;
+      out.push(base.slice(pos, marks[i]), tok[i] === 2 ? '<pb/>' : '<sb/>');
+      pos = marks[i];
+    }
+    out.push(base.slice(pos));
+    st.text = out.join('');
+    // zonder één wissel zou 'encoded' toch zelf gaan indelen
+    st.breaks = out.length > 1 ? 'encoded' : 'none';
+  }
+  const t0 = Date.now();
+  let good = false;
+  tk.setOptions(Object.assign({}, st.options, { breaks: st.breaks }));
+  try { good = tk.loadData(ne.bake(st.text)); } catch (e) { if (isFatal(e)) throw e; good = false; }
+  if (good && (tk.getPageCount() | 0) === st.pageCount) {
+    const dt = Date.now() - t0;
+    if (dt > 150) console.info('[noten] stuk opnieuw ingelezen met gewijzigde noten: ' + dt + ' ms');
+    return true;
+  }
+  // mislukt: het document zonder wijzigingen terugzetten en per bladzijde bijwerken
+  console.warn('[noten] opnieuw inlezen met gewijzigde noten mislukt; wijzigingen per bladzijde');
+  ne.unbake();
+  try { good = tk.loadData(st.text); } catch (e) { if (isFatal(e)) throw e; good = false; }
+  if (!good || (tk.getPageCount() | 0) !== st.pageCount) throw new Error('Stuk opnieuw inlezen mislukt.');
+  return false;
 }
 
 // Een deel (0 = A, 1 = B) opnieuw inlezen met alle toonhoogtewijzigingen in de tekst. Nodig na
@@ -2101,6 +2175,7 @@ async function runJob(job) {
     cur = { key: ++docKey, phase: 'full', srcKey, hk };
     // zelfde document: toegepaste toonhoogtewijzigingen blijven staan (keep)
     const data = scanDoc(count, { offset: 0, full: true, keep: true, staffMap: job.staffMap });
+    if (cur.plain) cur.plain.options = job.options;
     data.key = cur.key;
     const p = pageOfLocal(data, job.anchor);
     data.svgs = { [p]: render(p) };
@@ -2124,6 +2199,7 @@ async function runJob(job) {
       data.windowEnd = sl.end >= sl.total;
       // de laatste pagina van de voorvertoning niet aanbieden (kan anders afbreken)
       data.usable = Math.max(1, Math.min(R, data.windowEnd ? count : count - 1));
+      plainBake(job.options);
       data.svgs = { 1: render(1) };
       const usable = data.usable;
       const key = cur.key;
@@ -2170,9 +2246,10 @@ async function runJob(job) {
   const data = scanDoc(count, { offset: 0, full: true, staffMap: job.staffMap });
   data.key = cur.key;
   const p = pageOfLocal(data, job.anchor);
-  data.svgs = { [p]: render(p) };
   // nog geen onthouden indeling voor dit scherm: nu vastleggen (kost even, daarom alleen dan)
   if (job.preview && !job.breaks) data.breaks = layoutBreaks(data.measureIds.length, data.pageTable);
+  plainBake(job.options);
+  data.svgs = { [p]: render(p) };
   postData('done', job.id, data);
   data.heapMB = Math.round(self.verovio.module.HEAPU8.length / 1048576);
   console.info('[verovio-worker] volledig stuk (' + data.measureIds.length + ' maten, ' + count + ' pagina\'s): laden ' +
@@ -2233,6 +2310,8 @@ function doNotes(m) {
       if (changed.size || chB.size) { cur.ov.dirty[0] = true; cur.ov.dirty[1] = true; }
       changed = shown;
     }
+    // gewone indeling: de wijzigingen in de tekst zetten en opnieuw inlezen (zelfde indeling)
+    if (!cur.ov && changed.size) plainBake(null);
     const page = m.page | 0;
     let svg = null;
     if (page > 0 && m.key === cur.key && changed.has(page)) svg = render(page);

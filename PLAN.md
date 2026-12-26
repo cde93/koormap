@@ -394,9 +394,13 @@ Alleen bij muzieknotatie en alleen met de worker.
   (`ovReload`, `cur.ov.dirty`).
 - Stresstest (`stress()` in `_test/ov-test.js`): veel wijzigingen, 600 willekeurige bladzijden,
   ook met wijzigingen tussendoor, verse en onthouden indeling: geen uitval.
-- **Open punt, ook op main:** dezelfde vastloper treedt op bij de gewone indeling (8 gewijzigde
-  noten, binnen 7 willekeurige sprongen; zonder wijzigingen 200 sprongen goed). Daarna draait
-  alles op de hoofdthread verder en ook daar mislukt het tekenen. Zelfde oplossing ligt voor de
-  hand (wijzigingen in de tekst, opnieuw inlezen), maar kost bij de gewone indeling een keer
-  inlezen per wijziging.
+- **Ook bij de gewone indeling (26-12, opgelost):** dezelfde vastloper trad daar op (8 gewijzigde
+  noten, binnen 7 willekeurige sprongen). Nu zet `plainBake()` de wijzigingen ook daar in de
+  MEI-tekst en leest het stuk opnieuw in met de regel- en bladzijdewissels van de bestaande
+  indeling opgelegd (`breaks: 'encoded'`), zodat er niets verschuift. Dat gebeurt bij het openen
+  (alleen als het stuk gewijzigde noten heeft) en na elke nieuwe wijziging. Lukt het niet, dan
+  valt de worker terug op de oude weg (`tk.edit` per bladzijde). Stresstest: 12 runs van 60–200
+  sprongen op twee stukken, ook met wijzigingen tussendoor: geen uitval.
+- De terugval op de hoofdthread (`engine.js`, eigen kopie van de nooteditor) gebruikt nog
+  `tk.edit`; die draait alleen als de worker ontbreekt.
 - De worker meldt nu bij een fatale fout waar het misging, en de engine bij welke opdracht.
