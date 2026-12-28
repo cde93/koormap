@@ -9,6 +9,7 @@ const BRIDGE = typeof window !== 'undefined' ? window.KoorbladBridge : undefined
 
 export const DEFAULT_SETTINGS = {
   myVoice: '',
+  myVoiceNr: 0, // bij een gesplitste partij (Tenor 1 en 2): 1 of 2, of 0 = geen voorkeur
   zoom: 1,
   fingerDraws: false,
   fingerEdits: true, // maten markeren, noten en tekst wijzigen ook met de vinger (uit: alleen met de pen)

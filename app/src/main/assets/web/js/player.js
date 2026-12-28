@@ -20,33 +20,8 @@ const TICK_MS = 40;
 const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 const LEVELS = [1, 0.3, 0];   // per partij: voluit, zacht, uit
 const LEVEL_NAMES = ['voluit', 'zacht', 'uit'];
-// Orkestinstrumenten met een eigen klank, herkend aan de naam van de partij (Nederlands, Engels,
-// Duits, Italiaans, Frans en gangbare afkortingen). De volgorde telt: "violoncello" is geen viool.
-export const INSTRUMENTS = ['viool', 'altviool', 'cello', 'contrabas', 'fluit', 'hobo', 'klarinet', 'fagot', 'hoorn', 'trompet', 'trombone', 'tuba', 'pauken', 'harp', 'orgel'];
-const INST_RE = [
-  ['', /harpsi|klavecimbel|cembalo|clavecin|clavicembalo/],               // blijft piano
-  ['hobo', /engelse? hoorn|english horn|cor anglais|corno inglese|englisch ?horn/],
-  ['cello', /cell|violonc|\b(vc|vlc)\b/],
-  ['contrabas', /contrabas|kontrabass|double ?bass|contrabbass|contrebasse|violone|\b(cb|kb|db)\b/],
-  ['altviool', /altviool|altviolen|viola|\bviole\b|bratsche|\balto(s)? ?\(?viol|\b(vla|vle|va)\b/],
-  ['viool', /viool|violen|violin|violon|geige|\b(vl|vln|vn)\b|strijk|strings|streicher|archi/],
-  ['fluit', /fluit|flute|flot|floete|flaut|piccolo|recorder|traverso|\bfl\b/],
-  ['hobo', /hobo|oboe|oboi|hautbois|\b(ob|hb)\b/],
-  ['klarinet', /klarinet|clarinet|\b(cl|kl|klar)\b/],
-  ['fagot', /fagot|bassoon|basson|\b(fg|fag|bsn)\b/],
-  ['trombone', /trombon|bazuin|posaune|\b(tbn|trb|pos)\b/],
-  ['trompet', /trompet|trumpet|tromba|trombe|clarino|clarini|\b(tpt|trp|trba|trpt)\b/],
-  ['tuba', /tuba/],
-  ['hoorn', /hoorn|horn|corno|corni|\b(cor|hn)\b/],
-  ['pauken', /pauk|timp/],
-  ['harp', /\bharp\b|harfe|harpe|\barpa\b/],
-  ['orgel', /orgel|organ|orgue|continuo|generalbas|\bbc\b/],
-];
-export function instOf(label) {
-  const l = String(label || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]+/g, ' ').trim();
-  for (const [name, re] of INST_RE) if (re.test(l)) return name;
-  return '';
-}
+import { INSTRUMENTS, instOf } from "./instruments.js";
+export { INSTRUMENTS, instOf };
 const DECAY_RE = /piano|klavier|cembalo|harps|clavecin|orgel|organ|harp|gitaar|guitar|luit|lute|pizz/i;
 
 function h(tag, attrs, ...kids) {

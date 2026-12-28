@@ -699,7 +699,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     const v = work.play.myVoice;
     const staves = getStaves().filter((s) => !s.hidden);
     const exact = v ? staves.find((s) => s.label === v) : null;
-    const n = !v ? null : (exact ? exact.staff : guessPart(staves, v));
+    const n = !v ? null : (exact ? exact.staff : guessPart(staves, v, Number(settings.myVoiceNr)));
     if (v && n == null) return;
     if (highlight.myPart === n) return;
     highlight.setMyPart(n);
@@ -901,7 +901,6 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           const st = staves.find((s) => s.staff === n);
           if (st) {
             if (!highlight.dimOthers) highlight.setDimOthers(true);
-            if (st.label !== settings.myVoice) saveSetting({ myVoice: st.label });
           }
           updatePartBtn();
           apply(true);

@@ -7,6 +7,8 @@
 // achter de SVG van de pagina. Dimmen gebeurt met een klasse op SVG-elementen die
 // engine.js van data-kb-staff voorzien heeft.
 
+import { isInstrument } from './instruments.js';
+
 export const MARK_COLORS = ['#ffd54a', '#8bd17c', '#7cc4f2', '#f59ab5'];
 // Kleuren voor "mijn partij markeren": bewust andere dan die van de maatmarkeringen.
 export const MY_COLORS = ['#c9a2f2', '#ffb36b', '#5fd3c4', '#b8bcc4'];
@@ -18,11 +20,11 @@ export function myPartStyle(settings) {
 }
 
 const VOICE_GROUPS = [
-  ['sopraan', 'soprano', 'sopr', 'sop', 's', 'canto', 'cantus', 'discant', 'sopran'],
-  ['alt', 'alto', 'a', 'contralto', 'mezzo'],
-  ['tenor', 'ten', 't', 'tenore'],
-  ['bariton', 'baritone', 'bar'],
-  ['bas', 'bass', 'basso', 'b', 'bajo'],
+  ['sopraan', 'soprano', 'sopr', 'sop', 's', 'canto', 'cantus', 'discant', 'sopran', 'soprani', 'sopranen', 'sopranos'],
+  ['alt', 'alto', 'a', 'contralto', 'mezzo', 'alti', 'alten', 'altos', 'contralti'],
+  ['tenor', 'ten', 't', 'tenore', 'tenori', 'tenoren', 'tenors'],
+  ['bariton', 'baritone', 'bar', 'baritons'],
+  ['bas', 'bass', 'basso', 'b', 'bajo', 'bassi', 'bassen', 'basse', 'basses'],
 ];
 
 function norm(s) {
@@ -43,12 +45,23 @@ function groupOf(word) {
   return -1;
 }
 
+// "Tenor 2", "Tenor II": het nummer van een gesplitste stem ('1', '2', …) uit de woorden.
+const ROMAN = { i: '1', ii: '2', iii: '3', iv: '4' };
+function numsOf(words) {
+  return words.map((w) => (/^\d+$/.test(w) ? w : (ROMAN[w] || null))).filter(Boolean);
+}
+
 // Kiest de partij die past bij settings.myVoice ("Alt", "Tenor 2", "S", ...). → balknummer of null
-export function guessPart(parts, myVoice) {
+// - instrumenten doen niet mee ("Bas" is geen "Basso continuo" of "Bassoon");
+// - een solopartij alleen als de stem zelf "solo" noemt: een koorzanger zingt de koorpartij;
+// - is de partij gesplitst en noemt de stem geen nummer, dan telt de voorkeur `prefNr` (1 of 2);
+// - past er niets, dan null (liever geen partij dan een gok).
+export function guessPart(parts, myVoice, prefNr) {
   if (!parts || !parts.length || !myVoice) return null;
   const want = tokens(myVoice);
   if (!want.length) return null;
-  const wantNum = want.find((w) => /^\d+$/.test(w)) || null;
+  const wantNum = numsOf(want)[0] || (prefNr > 0 ? String(prefNr) : null);
+  const wantSolo = want.includes('solo') || want.includes('soli');
   const wantGroups = want.map(groupOf).filter((g) => g >= 0);
   const wantText = norm(myVoice);
   let best = null;
@@ -56,8 +69,11 @@ export function guessPart(parts, myVoice) {
   for (const p of parts) {
     const lt = tokens(p.label);
     const labelText = norm(p.label);
+    const exact = labelText === wantText;
+    if (!exact && isInstrument(p.label)) continue;
+    if (!exact && !wantSolo && (lt.includes('solo') || lt.includes('soli'))) continue;
     let score = 0;
-    if (labelText === wantText) score += 100;
+    if (exact) score += 100;
     else if (labelText.startsWith(wantText) || (wantText.length > 2 && labelText.includes(wantText))) score += 50;
     const lg = lt.map(groupOf).filter((g) => g >= 0);
     if (wantGroups.length && lg.some((g) => wantGroups.includes(g))) {
@@ -65,7 +81,7 @@ export function guessPart(parts, myVoice) {
       score += lg.length === 1 ? 30 : 15;
     }
     if (score > 0 && wantNum) {
-      const nums = lt.filter((w) => /^\d+$/.test(w));
+      const nums = numsOf(lt);
       if (nums.includes(wantNum)) score += 10;
       else if (nums.length) score -= 5;
     }
@@ -94,7 +110,7 @@ export function createHighlight({ engine, stage, annotations, settings, onChange
   if (!Array.isArray(doc.measureMarks)) doc.measureMarks = [];
   if (typeof doc.dimOthers !== 'boolean') doc.dimOthers = true;
   if (doc.myPart === undefined) {
-    doc.myPart = guessPart(stavesOf(engine).filter((s) => !s.hidden), settings && settings.myVoice);
+    doc.myPart = guessPart(stavesOf(engine).filter((s) => !s.hidden), settings && settings.myVoice, settings && Number(settings.myVoiceNr));
   }
   doc.measureMarks = doc.measureMarks.filter(validMark).map(normMark);
 

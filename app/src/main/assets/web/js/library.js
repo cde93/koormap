@@ -1082,6 +1082,16 @@ export function mountLibrary(root, { onOpen }) {
       }));
       own.addEventListener('change', () => pickCol(own.value.toLowerCase()));
 
+      const NRS = [[0, 'Geen voorkeur'], [1, 'Eerste (1)'], [2, 'Tweede (2)']];
+      const curNr = Number(s.myVoiceNr) === 1 || Number(s.myVoiceNr) === 2 ? Number(s.myVoiceNr) : 0;
+      const nrBtns = NRS.map(([v, t]) => h('button', {
+        class: 'btn', 'aria-pressed': String(curNr === v),
+        onClick: () => {
+          nrBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(NRS[i][0] === v)));
+          save({ myVoiceNr: v });
+        },
+      }, t));
+
       const SND = [['echt', 'Eén koor'], ['satb', 'Vrouwen en mannen'], ['vier', 'Vier stemmen (proef)'], ['toon', 'Oefentoon']];
       const VOW = [['a', 'a'], ['o', 'o'], ['oe', 'oe'], ['ie', 'ie'], ['e', 'e'], ['tekst', 'Uit de tekst']];
       const curVow = VOW.some((x) => x[0] === s.audioVowel) ? s.audioVowel : 'a';
@@ -1187,6 +1197,7 @@ export function mountLibrary(root, { onOpen }) {
           card(null,
             row('Mijn stem', 'In de partituur wordt de partij met deze naam uitgelicht.',
               [voice, h('datalist', { id: 'lib-voices' }, VOICES.map((v) => h('option', { value: v }))), voiceChips], { stack: true }),
+            row('Bij een gesplitste partij', 'Heeft een stuk bijvoorbeeld Tenor 1 en Tenor 2, dan kiest de app deze. Staat het nummer al in je stem ("Tenor 2"), dan gaat dat voor.', h('div', { class: 'seg' }, nrBtns), { stack: true }),
             row('Mijn partij laten opvallen', 'Dimmen laat de andere partijen vervagen. Markeren legt een gekleurde baan achter je eigen partij en laat de rest zoals die is. Per stuk uitzetten kan met de knop Mijn partij.', h('div', { class: 'seg' }, styBtns), { stack: true }),
             dimRow, strRow, colRow),
         ]],
