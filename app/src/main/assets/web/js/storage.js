@@ -299,7 +299,7 @@ async function readConcerts() {
 }
 
 // ---------- werken: losse bestanden die samen één stuk zijn ----------
-// works.json = [{ id, name, items: [scoreId, …] }]; de volgorde van `items` is de volgorde
+// works.json = [{ id, name, items: [scoreId, …], play? }]; de volgorde van `items` is de volgorde
 // van de delen. Een stuk zit in hooguit één werk. In een concert staan de delen gewoon als
 // losse stukken achter elkaar; een rij delen van hetzelfde werk telt daar als één nummer.
 
@@ -317,6 +317,8 @@ async function readWorks() {
     .map((w) => ({
       id: String(w.id), name: String(w.name || 'Werk'),
       items: (Array.isArray(w.items) ? w.items : []).filter((id) => ids.has(id) && !used.has(id) && used.add(id)),
+      // afspeelinstellingen die voor alle delen gelden (stemming, mijn stem, volumes, klanken)
+      play: w.play && typeof w.play === 'object' && !Array.isArray(w.play) ? w.play : undefined,
     }))
     .filter((w) => w.items.length);
 }
@@ -920,6 +922,18 @@ export const storage = {
 
   listWorks() { return locked(readWorks); },
 
+  /** Bewaart de afspeelinstellingen van een werk (gelden voor al zijn delen). */
+  setWorkPlay(workId, play) {
+    return locked(async () => {
+      const works = await readWorks();
+      const w = works.find((x) => x.id === workId);
+      if (!w) return null;
+      if (play && typeof play === 'object' && Object.keys(play).length) w.play = play; else delete w.play;
+      await writeWorks(works);
+      return w;
+    });
+  },
+
   /**
    * fn(werken, index, concerten) past de werken ter plekke aan. Daarna: delen die nieuw in
    * een werk staan komen ook in de concerten waar dat werk al in staat; stukken die uit een
@@ -930,7 +944,7 @@ export const storage = {
       const index = await readIndex();
       const before = await readWorks();
       const was = new Map(before.flatMap((w) => w.items.map((id) => [id, w.id])));
-      const list = before.map((w) => ({ id: w.id, name: w.name, items: w.items.slice() }));
+      const list = before.map((w) => ({ id: w.id, name: w.name, items: w.items.slice(), play: w.play }));
       await fn(list, index);
       await writeWorks(list);
       const works = await readWorks();

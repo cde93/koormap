@@ -26,16 +26,16 @@ export const INSTRUMENTS = ['viool', 'altviool', 'cello', 'contrabas', 'fluit', 
 const INST_RE = [
   ['', /harpsi|klavecimbel|cembalo|clavecin|clavicembalo/],               // blijft piano
   ['hobo', /engelse? hoorn|english horn|cor anglais|corno inglese|englisch ?horn/],
-  ['cello', /cello|violonc|\b(vc|vlc)\b/],
-  ['contrabas', /contrabas|kontrabass|double ?bass|contrabbasso|contrebasse|violone|\b(cb|kb)\b/],
-  ['altviool', /altviool|viola|bratsche|\b(vla|va)\b/],
+  ['cello', /cell|violonc|\b(vc|vlc)\b/],
+  ['contrabas', /contrabas|kontrabass|double ?bass|contrabbass|contrebasse|violone|\b(cb|kb|db)\b/],
+  ['altviool', /altviool|altviolen|viola|\bviole\b|bratsche|\balto(s)? ?\(?viol|\b(vla|vle|va)\b/],
   ['viool', /viool|violen|violin|violon|geige|\b(vl|vln|vn)\b|strijk|strings|streicher|archi/],
-  ['fluit', /fluit|flute|flote|floete|flauto|piccolo|recorder|\bfl\b/],
-  ['hobo', /hobo|oboe|hautbois|\bob\b/],
-  ['klarinet', /klarinet|clarinet|\b(cl|kl)\b/],
-  ['fagot', /fagot|bassoon|basson|\b(fg|bsn)\b/],
-  ['trombone', /trombone|bazuin|posaune|\b(tbn|trb)\b/],
-  ['trompet', /trompet|trumpet|tromba|trombe|clarino|\b(tpt|trp)\b/],
+  ['fluit', /fluit|flute|flot|floete|flaut|piccolo|recorder|traverso|\bfl\b/],
+  ['hobo', /hobo|oboe|oboi|hautbois|\b(ob|hb)\b/],
+  ['klarinet', /klarinet|clarinet|\b(cl|kl|klar)\b/],
+  ['fagot', /fagot|bassoon|basson|\b(fg|fag|bsn)\b/],
+  ['trombone', /trombon|bazuin|posaune|\b(tbn|trb|pos)\b/],
+  ['trompet', /trompet|trumpet|tromba|trombe|clarino|clarini|\b(tpt|trp|trba|trpt)\b/],
   ['tuba', /tuba/],
   ['hoorn', /hoorn|horn|corno|corni|\b(cor|hn)\b/],
   ['pauken', /pauk|timp/],
@@ -272,6 +272,7 @@ export function createPlayer(opts) {
         onclick: () => {
           part.level = (part.level + 1) % LEVELS.length;
           levels.set(part.key, part.level);
+          if (typeof opts.onLevel === 'function') opts.onLevel(part.label, part.level);
           applyLevel(i);
           drawParts();
         },
@@ -517,9 +518,14 @@ export function createPlayer(opts) {
     if (!data) return;
     const mine = typeof opts.myStaff === 'function' ? opts.myStaff() : null;
     const over = (typeof opts.partSounds === 'function' ? opts.partSounds() : null) || {};
+    // instellingen die voor de hele bundel gelden, op naam van de partij (gaan voor die van het stuk)
+    const sh = (typeof opts.shared === 'function' ? opts.shared() : null) || {};
+    const shSounds = sh.sounds || {};
+    const shLevels = sh.levels || {};
+    const shLevel = (part) => { const v = shLevels[part.label]; return v === 0 || v === 1 || v === 2 ? v : null; };
     for (const part of data.parts) {
       part.mine = mine != null && part.staves.includes(mine);
-      const k = over[part.key];
+      const k = shSounds[part.label] !== undefined ? shSounds[part.label] : over[part.key];
       part.kind = k === 'piano' || k === 'vrouwen' || k === 'mannen' || INSTRUMENTS.includes(k) ? k : '';
       // instrument met een eigen klank: de eigen keuze, anders wat de naam zegt
       part.inst = part.kind ? (INSTRUMENTS.includes(part.kind) ? part.kind : '') : part.autoInst;
@@ -535,7 +541,7 @@ export function createPlayer(opts) {
       part.voice4 = v4;
     }
     const soft = typeof opts.othersSoft === 'function' && !!opts.othersSoft() && data.parts.some((p) => p.mine);
-    for (const part of data.parts) part.level = levels.has(part.key) ? levels.get(part.key) : (soft && !part.mine ? 1 : 0);
+    for (const part of data.parts) part.level = shLevel(part) != null ? shLevel(part) : (levels.has(part.key) ? levels.get(part.key) : (soft && !part.mine ? 1 : 0));
   }
   // Na een wijziging in het instelvenster: klank, eigen partij en volumes opnieuw toepassen.
   async function update(resetLevels) {
@@ -1307,6 +1313,7 @@ export function createPlayer(opts) {
       if (i < 0 || !(level >= 0 && level < LEVELS.length)) return;
       data.parts[i].level = level;
       levels.set(key, level);
+      if (typeof opts.onLevel === 'function') opts.onLevel(data.parts[i].label, level);
       applyLevel(i);
       drawParts();
     },

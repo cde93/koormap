@@ -9,7 +9,7 @@
 
 import { storage } from './storage.js';
 import { createEngine } from './engine.js';
-import { createHighlight, MARK_COLORS } from './highlight.js';
+import { createHighlight, MARK_COLORS, guessPart } from './highlight.js';
 import { createInk, mountInkToolbar } from './ink.js';
 import { createSymbols, mountSymbolPalette } from './symbols.js';
 import { createNoteEdit } from './note-edit.js';
@@ -220,6 +220,11 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     storage.updateMeta(scoreId, patch).catch((e) => console.error('[score-view] plek bewaren mislukt', e));
   }
   let zoom = 1;
+  // Zit het stuk in een bundel (werk met meer delen), dan gelden de afspeelinstellingen voor alle
+  // delen: work.play = { pitch, myVoice, playHidden, levels: { partijnaam: 0|1|2 },
+  // sounds: { partijnaam: klank of '' } }. Wat daar nog niet in staat, komt uit het stuk zelf.
+  let work = null;        // { id, name, play } of null (los stuk)
+  let workLoading = null;
   let scorePitch = 0;     // stemming bij afspelen voor dit stuk (0 = de standaard uit de instellingen)
   let theme = 'licht';
   let ready = false;
@@ -650,6 +655,43 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   }
   if (active) window.__koorbladPenClick = onPenClick;
 
+  function loadWork() {
+    if (isPdf || typeof storage.listWorks !== 'function') return Promise.resolve();
+    const p = storage.listWorks().then((works) => {
+      if (destroyed || workLoading !== p) return;
+      const w = (works || []).find((x) => x.items.includes(scoreId) && x.items.length > 1);
+      work = w ? { id: w.id, name: w.name, play: w.play || {} } : null;
+    }).catch((e) => { console.error('[score-view] bundel lezen mislukt', e); });
+    workLoading = p;
+    return p;
+  }
+  function saveWorkPlay(patch) {
+    if (!work) return;
+    const play = Object.assign({}, work.play, patch);
+    for (const k of Object.keys(play)) if (play[k] === undefined) delete play[k];
+    work.play = play;
+    if (typeof storage.setWorkPlay === 'function') storage.setWorkPlay(work.id, play).catch((e) => console.error('[score-view] bundelinstelling bewaren mislukt', e));
+  }
+  // "Ik zing" van de bundel op dit deel toepassen (op naam; komt de stem hier niet voor, dan niets).
+  function applyWorkVoice() {
+    if (!work || !highlight || typeof work.play.myVoice !== 'string') return;
+    const v = work.play.myVoice;
+    const staves = getStaves().filter((s) => !s.hidden);
+    const exact = v ? staves.find((s) => s.label === v) : null;
+    const n = !v ? null : (exact ? exact.staff : guessPart(staves, v));
+    if (v && n == null) return;
+    if (highlight.myPart === n) return;
+    highlight.setMyPart(n);
+    if (n != null && !highlight.dimOthers) highlight.setDimOthers(true);
+    updatePartBtn();
+  }
+  // Bij het kiezen van "Ik zing": ook voor de andere delen onthouden; de volumes beginnen opnieuw.
+  function shareMyPart(n) {
+    if (!work) return;
+    const st = n == null ? null : getStaves().find((s) => s.staff === n);
+    saveWorkPlay({ myVoice: st ? st.label : '', levels: undefined });
+  }
+
   // Afspeelbalk tonen of sluiten. De speler zelf komt pas bij de eerste keer in het geheugen.
   const canOrient = !!(window.KoorbladBridge && window.KoorbladBridge.setOrientation);
   if (canOrient) el.classList.add('can-orient'); // menu "meer" dan ook op brede schermen
@@ -671,6 +713,8 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           sound: () => (['toon', 'satb', 'vier'].includes(settings.audioSound) ? settings.audioSound : 'echt'),
           softLevel: () => Math.min(0.9, Math.max(0.05, Number(settings.audioSoft) || 0.3)),
           partSounds,
+          shared: () => (work ? work.play : null),
+          onLevel: (label, level) => { if (work) saveWorkPlay({ levels: Object.assign({}, work.play.levels, { [label]: level }) }); },
           othersSoft: () => settings.audioOthersSoft === true,
           vowel: () => settings.audioVowel || 'a',
           dynamics: () => settings.audioDynamics !== false,
@@ -686,9 +730,10 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
             markDirty();
           },
           askTempo: openTempoPad,
-          pitch: () => scorePitch || Number(settings.audioPitch) || 440,
+          pitch: () => (work && Number(work.play.pitch)) || scorePitch || Number(settings.audioPitch) || 440,
           onPitch: (hz) => {
             scorePitch = hz;
+            saveWorkPlay({ pitch: hz });
             storage.updateMeta(scoreId, { pitch: hz }).catch((e) => console.error(e));
           },
           onState: () => {
@@ -733,11 +778,13 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
 
   // Verborgen partijen (niet in beeld) toch laten meespelen: per stuk, standaard uit.
   function playHidden() {
+    if (work && typeof work.play.playHidden === 'boolean') return work.play.playHidden;
     return !!(doc && doc.playHidden);
   }
 
-  function setPartSound(key, kind) {
+  function setPartSound(key, kind, label) {
     if (!doc) return;
+    if (work && label) saveWorkPlay({ sounds: Object.assign({}, work.play.sounds, { [label]: kind || '' }) });
     const m = Object.assign({}, doc.partSounds || {});
     if (kind) m[key] = kind; else delete m[key];
     if (Object.keys(m).length) doc.partSounds = m; else delete doc.partSounds;
@@ -750,6 +797,8 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     closePartsDialog();
     const returnFocus = document.activeElement;
     try { await player.ready(); } catch (e) { /* de lijst blijft dan leeg */ }
+    if (destroyed || !player || partsDlg) return;
+    if (workLoading) await workLoading;
     if (destroyed || !player || partsDlg) return;
 
     const saveSetting = (patch) => {
@@ -781,7 +830,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         sel.append(h('option', { value: '', text: 'Automatisch: ' + (KIND_AUTO[p.auto] || (KIND_NAMES[p.auto] || 'stem').toLowerCase()) }));
         for (const k of Object.keys(KIND_NAMES)) sel.append(h('option', { value: k, text: KIND_NAMES[k] }));
         sel.value = p.kind || '';
-        sel.addEventListener('change', () => { setPartSound(p.key, sel.value); apply(false); });
+        sel.addEventListener('change', () => { setPartSound(p.key, sel.value, p.label); apply(false); });
         partsBox.append(h('div', { class: 'sv-mix-part' + (p.mine ? ' is-mine' : '') },
           h('div', { class: 'sv-mix-name' }, p.label, p.mine ? h('span', { class: 'sv-mix-tag', text: 'mijn partij' }) : null, p.hidden ? h('span', { class: 'sv-mix-tag', text: 'niet in beeld' }) : null),
           seg('Volume van ' + p.label, [[0, 'Voluit'], [1, 'Zacht'], [2, 'Uit']], p.level, (v) => { player.setLevel(p.key, v); drawParts(); }),
@@ -804,6 +853,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         if (hiddenBusy || !doc || !player) return;
         if (on) delete doc.playHidden; else doc.playHidden = true;
         markDirty();
+        saveWorkPlay({ playHidden: !on });
         hiddenBusy = true;
         drawParts();
         try { player.stale(); await player.ready(); } catch (e) { console.error(e); }
@@ -826,6 +876,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         mine.addEventListener('change', () => {
           const n = mine.value === '' ? null : Number(mine.value);
           highlight.setMyPart(n);
+          shareMyPart(n);
           const st = staves.find((s) => s.staff === n);
           if (st) {
             if (!highlight.dimOthers) highlight.setDimOthers(true);
@@ -838,7 +889,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         const softRow = h('button', { type: 'button', class: 'sv-dlg-row', role: 'checkbox', 'aria-checked': soft ? 'true' : 'false' },
           h('span', { class: 'sv-checkbox' + (soft ? ' is-on' : ''), html: soft ? icon('check') : '' }),
           h('span', { class: 'sv-pop-label', text: 'Andere partijen zacht, mijn partij voluit' }));
-        softRow.addEventListener('click', () => { saveSetting({ audioOthersSoft: !soft }); apply(true); redrawRest(); });
+        softRow.addEventListener('click', () => { saveSetting({ audioOthersSoft: !soft }); saveWorkPlay({ levels: undefined }); apply(true); redrawRest(); });
         rest.push(
           h('div', { class: 'sv-mix-head', text: 'Mijn partij' }),
           h('label', { class: 'sv-mix-row', for: titleId + '-mine' }, h('span', { text: 'Ik zing' }), mine),
@@ -880,6 +931,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     const restBox = h('div', { class: 'sv-mix-rest' });
     function redrawRest() { restBox.replaceChildren(...drawRest()); }
 
+    if (work) body.append(h('p', { class: 'sv-mix-note', text: 'Deze instellingen gelden voor alle delen van “' + work.name + '”.' }));
     body.append(h('div', { class: 'sv-mix-head', text: 'Partijen' }), partsBox, restBox);
     const panel = h('div', { class: 'sv-dialog sv-dialog-wide', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
       h('div', { class: 'sv-dlg-head' }, h('h2', { class: 'sv-dlg-title', id: titleId, text: 'Partijen en klank' })),
@@ -1577,6 +1629,8 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     popover.append(h('div', { class: 'sv-pop-title', text: 'Mijn partij' }));
     const pick = (n) => {
       highlight.setMyPart(n);
+      shareMyPart(n);
+      if (player) Promise.resolve(player.update(true)).catch((e) => console.error(e));
       if (n != null && !highlight.dimOthers) highlight.setDimOthers(true);
       updatePartBtn();
       closePopover();
@@ -2188,6 +2242,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       // Elk stuk onthoudt zijn eigen zoom; anders de algemene beginwaarde.
       zoom = ZOOM_STEPS[nearestZoomIndex(Number(meta && meta.zoom) || Number(isPdf ? settings.pdfZoom : settings.zoom) || 1)];
       scorePitch = Number(meta && meta.pitch) || 0;
+      loadWork();
       updateZoomLabel();
 
       setupConcert();
@@ -2252,6 +2307,8 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         if (doc.myPart != null && getStaves().some((s) => s.staff === doc.myPart && s.hidden)) {
           highlight.setMyPart(null);
         }
+        if (workLoading) { await workLoading; if (destroyed) return; }
+        applyWorkVoice();
       }
       try {
         ink = createInk({ stage, engine, annotations: doc, settings, onChange: markDirty });
@@ -2367,6 +2424,8 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       activatedAt = performance.now();
       window.__koorbladPenClick = onPenClick;
       touchMeta();
+      // De bundelinstellingen kunnen in het vorige deel veranderd zijn.
+      loadWork().then(() => { if (!destroyed) { applyWorkVoice(); if (player) Promise.resolve(player.update(false)).catch((e) => console.error(e)); } });
       // Het thema kan intussen gewisseld zijn.
       storage.getSettings().then((s) => { if (!destroyed && s && s.theme !== theme) applyTheme(s.theme); }).catch(() => {});
       if (ready) {
