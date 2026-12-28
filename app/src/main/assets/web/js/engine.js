@@ -2834,7 +2834,7 @@ class Engine {
           return all ? this.getAudioData() : null;
         }
         const dyn = (d.dynamics || []).map((x) => Object.assign({}, x, { index: x.m, index2: x.m2 }));
-        return { midi: d.midi, measures: d.order.map(([index, t]) => ({ index, t })), tempos: [], staves: this.getStaves(), dynamics: dyn };
+        return { midi: d.midi, measures: d.order.map(([index, t]) => ({ index, t })), tempos: [], staves: this.getStaves(), dynamics: dyn, lyrics: d.lyrics || [] };
       }
       const measures = [];
       for (const [id, t] of d.measures || []) {
@@ -2854,7 +2854,7 @@ class Engine {
         const b = x.m2 != null ? doc.measureInfo.get(x.m2) : null;
         if (a && (x.m2 == null || b)) dynamics.push(Object.assign({}, x, { index: a.index, index2: b ? b.index : null }));
       }
-      return { midi: d.midi, measures, tempos, staves: this.getStaves().filter((s) => !s.hidden), dynamics };
+      return { midi: d.midi, measures, tempos, staves: this.getStaves().filter((s) => !s.hidden), dynamics, lyrics: d.lyrics || [] };
     }, (err) => {
       if (!(err && (err.workerDied || err.fatal))) console.error('[engine] afspeelgegevens mislukt', err);
       return null;

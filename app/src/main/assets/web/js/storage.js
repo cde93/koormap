@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS = {
   audioSound: 'echt', // klank bij afspelen: 'echt' (opgenomen piano en koor) of 'toon' (oefentoon)
   audioSoft: 0.3, // volume van een zacht gezette partij bij afspelen (0,05–0,9 van voluit)
   audioOthersSoft: false, // bij afspelen: de andere partijen dan de eigen beginnen op zacht
+  audioVowel: 'a', // klinker van de klank "vier stemmen": 'a', 'o', 'oe', 'ie', 'e' of 'tekst' (uit de liedtekst)
   audioDynamics: true, // bij afspelen: p, f, cresc. en vorken laten horen (uit: alles even hard)
   audioDynRange: 1, // verschil tussen zacht en hard bij afspelen (0–2; 1 = gewoon)
   audioPitch: 440, // stemming bij afspelen (a' in Hz) voor stukken zonder eigen keuze: 440 of 415

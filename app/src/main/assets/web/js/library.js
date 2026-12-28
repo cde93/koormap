@@ -992,6 +992,15 @@ export function mountLibrary(root, { onOpen }) {
       }, t));
 
       const SND = [['echt', 'Eén koor'], ['satb', 'Vrouwen en mannen'], ['vier', 'Vier stemmen (proef)'], ['toon', 'Oefentoon']];
+      const VOW = [['a', 'a'], ['o', 'o'], ['oe', 'oe'], ['ie', 'ie'], ['e', 'e'], ['tekst', 'Uit de tekst']];
+      const curVow = VOW.some((x) => x[0] === s.audioVowel) ? s.audioVowel : 'a';
+      const vowBtns = VOW.map(([v, t]) => h('button', {
+        class: 'btn', 'aria-pressed': String(curVow === v),
+        onClick: () => {
+          vowBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(VOW[i][0] === v)));
+          save({ audioVowel: v });
+        },
+      }, t));
       const curSnd = SND.some((x) => x[0] === s.audioSound) ? s.audioSound : 'echt';
       const sndBtns = SND.map(([v, t]) => h('button', {
         class: 'btn', 'aria-pressed': String(curSnd === v),
@@ -1063,6 +1072,7 @@ export function mountLibrary(root, { onOpen }) {
           card(null,
             toggle('Afspeelknop', 'Laat de partituur horen om in te studeren, met tempo en volume per partij. Uit: de knop verdwijnt en er wordt niets voor geladen.', 'audio'),
             row('Klank', 'Zangstemmen als één koor, als apart vrouwen- en mannenkoor, als vier stemmen (sopraan, alt, tenor en bas; proef), of alles als eenvoudige toon. De begeleiding is piano.', h('div', { class: 'seg' }, sndBtns), { stack: true }),
+            row('Klinker van de vier stemmen', 'Op welke klinker het koor zingt bij de klank “Vier stemmen”. “Uit de tekst” volgt de klinker van elke lettergreep in de liedtekst; dat werkt het best bij Latijn.', h('div', { class: 'seg' }, vowBtns), { stack: true }),
             row('Stemming', 'Toonhoogte van de a voor stukken waarbij je nog niets gekozen hebt. Per stuk stel je het in met de knop a=440 in de afspeelbalk; dat wordt bij het stuk onthouden.', h('div', { class: 'seg' }, pitBtns), { stack: true }),
             toggle('Dynamiek laten horen', 'Zacht en hard uit de partituur (p, f, cresc., dim. en de vorken) klinken mee. Uit: alles klinkt even hard.', 'audioDynamics'),
             row(['Verschil tussen zacht en hard ', dynOut], '100% is gewoon. Lager: zacht en hard liggen dichter bij elkaar. Hoger: het verschil is groter.', dynR, { stack: true })),

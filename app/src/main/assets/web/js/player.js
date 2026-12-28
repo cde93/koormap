@@ -332,6 +332,29 @@ export function createPlayer(opts) {
       data = { raw: midi.raw, fileTempos: allTempos, sigs: midi.sigs, div: midi.div, notes: midi.notes, measures, parts, end: 0 };
       data.tp = tp;
       data.dyn = dynCurves(d.dynamics || [], measures, midi, firstTrack, tp, parts.length);
+      // klinker per noot uit de liedtekst; een noot zonder lettergreep houdt de vorige aan
+      {
+        const per = new Map(); // spoor → [{ tick, vw }]
+        for (const [k, ms, text] of d.lyrics || []) {
+          const vw = vowelOf(text);
+          if (!vw) continue;
+          const tr = firstTrack + k;
+          if (!per.has(tr)) per.set(tr, []);
+          per.get(tr).push({ tick: fileTick(ms / 1000), vw });
+        }
+        for (const list of per.values()) list.sort((a, b) => a.tick - b.tick);
+        const at = new Map();
+        const tol = midi.div / 16;
+        for (const n of midi.raw) { // midi.raw staat op tijd
+          const list = per.get(n.tr);
+          if (!list) { n.vw = null; continue; }
+          let i = at.get(n.tr) || 0;
+          while (i + 1 < list.length && list[i + 1].tick <= n.tick + tol) i++;
+          at.set(n.tr, i);
+          n.vw = list[i].tick <= n.tick + tol ? list[i].vw : null;
+        }
+        data.sung = per.size;
+      }
       applyDyn();
       setupParts();
       retime();
@@ -345,6 +368,21 @@ export function createPlayer(opts) {
       return true;
     })();
     try { return await loading; } finally { loading = null; }
+  }
+
+  // Klinker van een lettergreep → 'a' | 'o' | 'oe' | 'ie' | 'e' (de opgenomen klinkers), of null.
+  // Vuistregels die voor Latijn kloppen en voor Nederlands, Duits en Italiaans redelijk; voor
+  // Engels en Frans is het een benadering.
+  function vowelOf(text) {
+    const t = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/qu/g, 'q').replace(/[^a-z]/g, '');
+    const m = /[aeiouy]+/.exec(t);
+    if (!m) return null;
+    const g = m[0];
+    if (/^(ae|ee|ei|ey|ij|eu|ui|uy|e)/.test(g)) return 'e';
+    if (/^(oe|ou|u)/.test(g)) return 'oe';
+    if (/^(ie|i|y)/.test(g)) return 'ie';
+    if (/^o/.test(g)) return 'o';
+    return 'a';
   }
 
   // ---- dynamiek: p, f, cresc., vorken → een volume per noot ----
@@ -475,6 +513,7 @@ export function createPlayer(opts) {
     if (resetLevels) levels.clear();
     soundMode = typeof opts.sound === 'function' ? opts.sound() : 'echt';
     useSamples = soundMode !== 'toon';
+    readVowel();
     if (!data) return;
     setupParts();
     applyDyn();
@@ -530,7 +569,7 @@ export function createPlayer(opts) {
     // één tempo van 120 aan het begin = het bestand geeft zelf geen tempo (standaardwaarde)
     data.noFileTempo = data.fileTempos.length === 1 && data.fileTempos[0].us === 500000;
     data.tempoAt = (tick) => { const tp = entry(tick + 2); const q = beatQ(tick); return { bpm: tp.own ? tp.bpm : 60e6 / tp.us / q, own: !!tp.own, dotted: q !== 1 }; };
-    data.notes = data.raw.map((n) => { const t = secOf(n.tick); return { t, d: Math.max(0.03, secOf(n.tick + n.dur) - t), p: n.p, v: n.v, tr: n.tr, g: n.g == null ? 1 : n.g, lv: n.lv == null ? null : n.lv }; });
+    data.notes = data.raw.map((n) => { const t = secOf(n.tick); return { t, d: Math.max(0.03, secOf(n.tick + n.dur) - t), p: n.p, v: n.v, tr: n.tr, g: n.g == null ? 1 : n.g, lv: n.lv == null ? null : n.lv, vw: n.vw || null }; });
     data.notes.sort((a, b) => a.t - b.t);
     let end = 0;
     for (const n of data.notes) if (n.t + n.d > end) end = n.t + n.d;
@@ -712,6 +751,7 @@ export function createPlayer(opts) {
     vrouwen: { notes: range(67, 82), ext: 'wav', vol: 0.5, len: 3.25, attack: 0.07, tune: { 67: 16, 70: 1, 73: -7, 76: 7, 79: 11, 82: 11 } },
     mannen: { notes: range(43, 64), ext: 'wav', vol: 0.5, len: 3.25, attack: 0.07, tune: { 43: 1, 46: 15, 49: -15, 52: 2, 55: 11, 58: 6, 61: -3, 64: 8 } },
     // vier stemmen (epic-choir): elke tweede toon, per toon drie opnames: zacht (p), midden (m), hard (f)
+    // en dat voor vijf klinkers (mappen a, o, oe, ie, e)
     sopraan: { notes: range2(60, 78), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
     alt: { notes: range2(58, 76), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
     tenor: { notes: range2(48, 66), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
@@ -719,6 +759,9 @@ export function createPlayer(opts) {
   };
   let soundMode = 'echt'; // 'echt' (piano + koor), 'satb' (vrouwen- en mannenkoor), 'vier' (sopraan, alt, tenor, bas), 'toon'
   const samples = {};     // soort → Map(naam van de opname → AudioBuffer)
+  const VOWELS = ['a', 'o', 'oe', 'ie', 'e'];
+  let vowelMode = 'a';    // klinker van de vier stemmen: een vaste, of 'tekst' (uit de liedtekst)
+  const readVowel = () => { const v = typeof opts.vowel === 'function' ? opts.vowel() : 'a'; vowelMode = v === 'tekst' || VOWELS.includes(v) ? v : 'a'; };
   let samplesLoading = null;
   function kindOf(part) {
     if (part.decay) return 'piano';
@@ -735,7 +778,8 @@ export function createPlayer(opts) {
   }
   function sampleKey(def, n, base) {
     if (!def.layers) return String(base);
-    return base + (n.lv == null ? 'm' : (n.lv < 3.75 ? 'p' : (n.lv > 5.5 ? 'f' : 'm')));
+    const vw = vowelMode === 'tekst' ? (n.vw || 'a') : vowelMode;
+    return vw + '/' + base + (n.lv == null ? 'm' : (n.lv < 3.75 ? 'p' : (n.lv > 5.5 ? 'f' : 'm')));
   }
   // Opnames die dit stuk nodig heeft en die nog niet geladen zijn → [{ kind, key }]. Van klanken
   // met drie sterktes alleen wat de noten echt gebruiken (elke opname kost geheugen).
@@ -756,6 +800,16 @@ export function createPlayer(opts) {
     }
     return Array.from(out.values());
   }
+  // De koorstemmen zijn op 32 kHz opgeslagen; zo uitpakken (niet op de 48 kHz van het apparaat)
+  // scheelt een derde geheugen. Afspelen rekent het vanzelf om.
+  let lowCtx = null;
+  function decodeFor(kind) {
+    if (!SOUNDS[kind].layers) return ctx;
+    try {
+      if (!lowCtx) lowCtx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 32000);
+      return lowCtx;
+    } catch (e) { return ctx; }
+  }
   async function loadSamples() {
     if (samplesLoading) return samplesLoading;
     const files = neededFiles();
@@ -764,7 +818,7 @@ export function createPlayer(opts) {
       const t0 = performance.now();
       await Promise.all(files.map(({ kind, key }) => fetch(new URL('../sounds/' + kind + '/' + key + '.' + SOUNDS[kind].ext, import.meta.url))
         .then((r) => { if (!r.ok) throw new Error('klank ' + kind + ' ' + key + ': ' + r.status); return r.arrayBuffer(); })
-        .then((ab) => ctx.decodeAudioData(ab))
+        .then((ab) => decodeFor(kind).decodeAudioData(ab))
         .then((buf) => { (samples[kind] || (samples[kind] = new Map())).set(key, buf); })));
       const kinds = Array.from(new Set(files.map((x) => x.kind)));
       console.info('[player] klanken geladen (' + kinds.join(', ') + ': ' + files.length + ' opnames) na ' + Math.round(performance.now() - t0) + ' ms');
@@ -1037,6 +1091,7 @@ export function createPlayer(opts) {
     }
     soundMode = typeof opts.sound === 'function' ? opts.sound() : 'echt';
     useSamples = soundMode !== 'toon';
+    readVowel();
     if (useSamples) {
       if (neededFiles().length) hint('Klanken laden…');
       await loadSamples();

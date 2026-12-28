@@ -2343,16 +2343,70 @@ function doNoteQuery(m) {
 // woorden (cresc., dim.) en vorken uit de MEI. → [{ m, k, ts, text } | { m, k, ts, form, m2, ts2 }]
 // m: rangnummer van de maat in het document (byId: het id van de maat), k: plek van de balk in
 // de balkvolgorde (= volgorde van de sporen), ts: tel in de maat.
-function audioDynamics(t, byId) {
-  const out = [];
-  let mei = '';
-  try { mei = t.getMEI({ scoreBased: true }) || ''; } catch (e) { if (isFatal(e)) throw e; return out; }
+function audioMei(t) {
+  try { return t.getMEI({ scoreBased: true }) || ''; } catch (e) { if (isFatal(e)) throw e; return ''; }
+}
+// Balknummer (n) → plek in de balkvolgorde (= volgorde van de sporen in het MIDI-bestand).
+function staffOrder(mei) {
   const order = new Map();
   const reSd = /<staffDef\b[^>]*>/g;
   for (let s = reSd.exec(mei); s; s = reSd.exec(mei)) {
     const n = /\sn="(\d+)"/.exec(s[0]);
     if (n && !order.has(n[1])) order.set(n[1], order.size);
   }
+  return order;
+}
+// Liedtekst voor het afspelen (de klinker die het koor zingt): per noot met een lettergreep
+// [plek van de balk, begintijd in ms, tekst]. Alleen het eerste couplet. `map`: de tijdlijn van
+// Verovio (renderToTimemap), waarin per tijdstip de noten staan die dan beginnen.
+function audioLyrics(mei, map) {
+  const out = [];
+  if (!mei || mei.indexOf('<syl') < 0) return out;
+  const order = staffOrder(mei);
+  const syl = new Map(); // noot-id → [plek van de balk, tekst]
+  const re = /<(\/?)(staff|chord|note|verse|syl)\b([^>]*)>([^<]*)/g;
+  let k = null;        // plek van de huidige balk
+  let note = null;     // id van de open noot
+  let chord = null;    // id's van de noten in het open akkoord
+  let verse = false;   // in het eerste couplet van deze noot of dit akkoord?
+  let seen = false;    // heeft deze noot / dit akkoord al een couplet gehad?
+  for (let m = re.exec(mei); m; m = re.exec(mei)) {
+    const close = m[1] === '/';
+    const tag = m[2];
+    const selfClosing = /\/\s*$/.test(m[3]);
+    if (tag === 'staff') {
+      if (!close) { const n = /\sn="(\d+)"/.exec(m[3]); k = n && order.has(n[1]) ? order.get(n[1]) : null; }
+    } else if (tag === 'chord') {
+      if (close) chord = null; else if (!selfClosing) { chord = []; seen = false; }
+    } else if (tag === 'note') {
+      if (close) note = null;
+      else {
+        const id = /\sxml:id="([^"]+)"/.exec(m[3]);
+        if (chord && id) chord.push(id[1]);
+        if (!selfClosing) { note = id ? id[1] : null; if (!chord) seen = false; }
+      }
+    } else if (tag === 'verse') {
+      if (close) verse = false; else if (!selfClosing) { verse = !seen; seen = true; }
+    } else if (tag === 'syl' && !close && verse && k != null) {
+      const text = m[4].replace(/&[a-z]+;|&#\d+;/g, '').trim();
+      if (!text) continue;
+      for (const id of (note ? [note] : (chord || []))) if (!syl.has(id)) syl.set(id, [k, text]);
+    }
+  }
+  if (!syl.size) return out;
+  for (const ev of map || []) {
+    if (!ev || !Array.isArray(ev.on)) continue;
+    for (const id of ev.on) {
+      const x = syl.get(String(id));
+      if (x) out.push([x[0], Number(ev.tstamp) || 0, x[1]]);
+    }
+  }
+  return out;
+}
+function audioDynamics(mei, byId) {
+  const out = [];
+  if (!mei) return out;
+  const order = staffOrder(mei);
   const attr = (tag, name) => { const a = new RegExp('\\s' + name + '="([^"]*)"').exec(tag); return a ? a[1] : null; };
   const ids = [];
   const bodies = [];
@@ -2421,8 +2475,9 @@ function doAudio(m) {
         if (r != null) order.push([r, Number(ev.tstamp) || 0]);
       }
       console.info('[verovio-worker] afspeelgegevens met verborgen partijen klaar na ' + (Date.now() - t0) + ' ms');
-      const dynamics = audioDynamics(tk2, false);
-      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, count: rank.size, all: true, dynamics } });
+      const dynamics = audioDynamics(mei2, false);
+      const lyrics = audioLyrics(mei2, map);
+      post({ id: m.id, type: 'done', data: { key: cur.key, midi, order, count: rank.size, all: true, dynamics, lyrics } });
       return;
     } catch (e) {
       if (isFatal(e)) { post({ id: m.id, type: 'error', error: errText(e), fatal: true }); return; }
@@ -2438,9 +2493,11 @@ function doAudio(m) {
     const measures = [];
     for (const ev of map) if (ev && ev.measureOn) measures.push([String(ev.measureOn), Number(ev.tstamp) || 0]);
     console.info('[verovio-worker] afspeelgegevens klaar na ' + (Date.now() - t0) + ' ms');
-    const dynamics = audioDynamics(tk, true);
-    console.info('[verovio-worker] dynamiek: ' + dynamics.length + ' tekens en vorken (' + (Date.now() - t0) + ' ms in totaal)');
-    post({ id: m.id, type: 'done', data: { key: cur.key, midi, measures, tempos: loadedTempos, dynamics } });
+    const mei = audioMei(tk);
+    const dynamics = audioDynamics(mei, true);
+    const lyrics = audioLyrics(mei, map);
+    console.info('[verovio-worker] dynamiek: ' + dynamics.length + ' tekens en vorken, ' + lyrics.length + ' lettergrepen (' + (Date.now() - t0) + ' ms in totaal)');
+    post({ id: m.id, type: 'done', data: { key: cur.key, midi, measures, tempos: loadedTempos, dynamics, lyrics } });
   } catch (e) {
     post({ id: m.id, type: 'error', error: errText(e), fatal: isFatal(e) });
   }

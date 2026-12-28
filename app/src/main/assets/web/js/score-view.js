@@ -672,6 +672,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           softLevel: () => Math.min(0.9, Math.max(0.05, Number(settings.audioSoft) || 0.3)),
           partSounds,
           othersSoft: () => settings.audioOthersSoft === true,
+          vowel: () => settings.audioVowel || 'a',
           dynamics: () => settings.audioDynamics !== false,
           dynRange: () => (settings.audioDynRange == null ? 1 : Number(settings.audioDynRange)),
           playHidden,
@@ -860,6 +861,13 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
             ['vier', 'Vier stemmen', 'Proef: sopraan, alt, tenor en bas elk met een eigen klank, zacht en hard gezongen'],
             ['toon', 'Toon', 'Alles als eenvoudige oefentoon'],
           ], snd, (v) => { saveSetting({ audioSound: v }); apply(false); redrawRest(); })));
+      if (snd === 'vier') {
+        rest.push(h('div', { class: 'sv-mix-row' }, h('span', { text: 'Klinker' }),
+          seg('Klinker die de vier stemmen zingen', [
+            ['a', 'a'], ['o', 'o'], ['oe', 'oe'], ['ie', 'ie'], ['e', 'e'],
+            ['tekst', 'Uit de tekst', 'De klinker van elke lettergreep in de liedtekst'],
+          ], settings.audioVowel || 'a', (v) => { saveSetting({ audioVowel: v }); apply(false); redrawRest(); })));
+      }
       return rest;
     }
 

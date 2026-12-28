@@ -16,8 +16,8 @@ toe voor niet-commercieel gebruik; bij commerciële verspreiding van de app moet
 klanken eruit.
 
 Klanken in sopraan/, alt/, tenor/ en bas/: koorklank per stem uit epic-choir v1.0 van thepok
-(https://github.com/thepok/epic-choir), klinker "ah", in drie sterktes (p, m, f). Hier ingekort
-tot 5,5 s (zonder de langzame inzet), mono, mp3, op gelijke sterkte gezet; elke tweede toon. Omgezet met tools/epic-choir.sh.
+(https://github.com/thepok/epic-choir), vijf klinkers (mappen a, o, oe, ie, e), in drie sterktes (p, m, f). Hier ingekort
+tot 5,5 s (zonder de langzame inzet), mono, 32 kHz, mp3, op gelijke sterkte gezet; elke tweede toon. Omgezet met tools/epic-choir.sh.
 Vrijgegeven onder de Creative Commons Attribution 4.0-licentie
 (https://creativecommons.org/licenses/by/4.0/). Verplichte vermelding:
 "Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0,
