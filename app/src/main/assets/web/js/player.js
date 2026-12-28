@@ -712,10 +712,10 @@ export function createPlayer(opts) {
     vrouwen: { notes: range(67, 82), ext: 'wav', vol: 0.5, len: 3.25, attack: 0.07, tune: { 67: 16, 70: 1, 73: -7, 76: 7, 79: 11, 82: 11 } },
     mannen: { notes: range(43, 64), ext: 'wav', vol: 0.5, len: 3.25, attack: 0.07, tune: { 43: 1, 46: 15, 49: -15, 52: 2, 55: 11, 58: 6, 61: -3, 64: 8 } },
     // vier stemmen (epic-choir): elke tweede toon, per toon drie opnames: zacht (p), midden (m), hard (f)
-    sopraan: { notes: range2(60, 78), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
-    alt: { notes: range2(58, 76), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
-    tenor: { notes: range2(48, 66), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
-    bas: { notes: range2(46, 64), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
+    sopraan: { notes: range2(60, 78), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
+    alt: { notes: range2(58, 76), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
+    tenor: { notes: range2(48, 66), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
+    bas: { notes: range2(46, 64), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
   };
   let soundMode = 'echt'; // 'echt' (piano + koor), 'satb' (vrouwen- en mannenkoor), 'vier' (sopraan, alt, tenor, bas), 'toon'
   const samples = {};     // soort → Map(naam van de opname → AudioBuffer)
