@@ -718,8 +718,14 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   // keuze gaat voor en wordt bij het stuk bewaard). Daaronder de eigen partij en de algemene
   // klankinstellingen. Alles werkt meteen; er is geen "Toepassen".
 
-  const KIND_NAMES = { vrouwen: 'Vrouwenstem', mannen: 'Mannenstem', piano: 'Piano (instrument)' };
-  const KIND_AUTO = { vrouwen: 'vrouwenstem', mannen: 'mannenstem', piano: 'piano' };
+  const KIND_NAMES = {
+    vrouwen: 'Vrouwenstem', mannen: 'Mannenstem', piano: 'Piano',
+    viool: 'Viool', altviool: 'Altviool', cello: 'Cello', contrabas: 'Contrabas',
+    fluit: 'Fluit', hobo: 'Hobo', klarinet: 'Klarinet', fagot: 'Fagot',
+    hoorn: 'Hoorn', trompet: 'Trompet', trombone: 'Trombone', tuba: 'Tuba',
+    pauken: 'Pauken', harp: 'Harp', orgel: 'Orgel',
+  };
+  const KIND_AUTO = { vrouwen: 'vrouwenstem', mannen: 'mannenstem' };
 
   function partSounds() {
     return (doc && doc.partSounds) || {};
@@ -772,7 +778,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       }
       for (const p of parts) {
         const sel = h('select', { class: 'sv-select', 'aria-label': 'Klank van ' + p.label, title: 'Klank van ' + p.label });
-        sel.append(h('option', { value: '', text: 'Automatisch: ' + (KIND_AUTO[p.auto] || 'stem') }));
+        sel.append(h('option', { value: '', text: 'Automatisch: ' + (KIND_AUTO[p.auto] || (KIND_NAMES[p.auto] || 'stem').toLowerCase()) }));
         for (const k of Object.keys(KIND_NAMES)) sel.append(h('option', { value: k, text: KIND_NAMES[k] }));
         sel.value = p.kind || '';
         sel.addEventListener('change', () => { setPartSound(p.key, sel.value); apply(false); });

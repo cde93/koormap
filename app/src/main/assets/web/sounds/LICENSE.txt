@@ -23,3 +23,10 @@ Vrijgegeven onder de Creative Commons Attribution 4.0-licentie
 "Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0,
 https://doi.org/10.5281/zenodo.1442513 — epic-choir by thepok". De opnames zijn bewerkt; de
 makers van VocalSet hebben deze bewerking niet onderschreven.
+
+Klanken in viool/, altviool/, cello/, contrabas/, fluit/, hobo/, klarinet/, fagot/, hoorn/,
+trompet/, trombone/, tuba/, pauken/, harp/ en orgel/: uit VSCO 2 Community Edition 1.1.0 van
+Versilian Studios (Sam Gossner) en Ivy Audio (Simon Dalzell), https://github.com/sgossner/VSCO-2-CE.
+Per opgenomen toon één opname, ingekort, mono, 32 kHz, mp3. Omgezet met tools/vsco2.pl.
+Vrijgegeven als publiek domein (Creative Commons CC0 1.0,
+https://creativecommons.org/publicdomain/zero/1.0/).

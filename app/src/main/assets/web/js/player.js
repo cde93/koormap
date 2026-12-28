@@ -20,6 +20,33 @@ const TICK_MS = 40;
 const RATES = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 const LEVELS = [1, 0.3, 0];   // per partij: voluit, zacht, uit
 const LEVEL_NAMES = ['voluit', 'zacht', 'uit'];
+// Orkestinstrumenten met een eigen klank, herkend aan de naam van de partij (Nederlands, Engels,
+// Duits, Italiaans, Frans en gangbare afkortingen). De volgorde telt: "violoncello" is geen viool.
+export const INSTRUMENTS = ['viool', 'altviool', 'cello', 'contrabas', 'fluit', 'hobo', 'klarinet', 'fagot', 'hoorn', 'trompet', 'trombone', 'tuba', 'pauken', 'harp', 'orgel'];
+const INST_RE = [
+  ['', /harpsi|klavecimbel|cembalo|clavecin|clavicembalo/],               // blijft piano
+  ['hobo', /engelse? hoorn|english horn|cor anglais|corno inglese|englisch ?horn/],
+  ['cello', /cello|violonc|\b(vc|vlc)\b/],
+  ['contrabas', /contrabas|kontrabass|double ?bass|contrabbasso|contrebasse|violone|\b(cb|kb)\b/],
+  ['altviool', /altviool|viola|bratsche|\b(vla|va)\b/],
+  ['viool', /viool|violen|violin|violon|geige|\b(vl|vln|vn)\b|strijk|strings|streicher|archi/],
+  ['fluit', /fluit|flute|flote|floete|flauto|piccolo|recorder|\bfl\b/],
+  ['hobo', /hobo|oboe|hautbois|\bob\b/],
+  ['klarinet', /klarinet|clarinet|\b(cl|kl)\b/],
+  ['fagot', /fagot|bassoon|basson|\b(fg|bsn)\b/],
+  ['trombone', /trombone|bazuin|posaune|\b(tbn|trb)\b/],
+  ['trompet', /trompet|trumpet|tromba|trombe|clarino|\b(tpt|trp)\b/],
+  ['tuba', /tuba/],
+  ['hoorn', /hoorn|horn|corno|corni|\b(cor|hn)\b/],
+  ['pauken', /pauk|timp/],
+  ['harp', /\bharp\b|harfe|harpe|\barpa\b/],
+  ['orgel', /orgel|organ|orgue|continuo|generalbas|\bbc\b/],
+];
+export function instOf(label) {
+  const l = String(label || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]+/g, ' ').trim();
+  for (const [name, re] of INST_RE) if (re.test(l)) return name;
+  return '';
+}
 const DECAY_RE = /piano|klavier|cembalo|harps|clavecin|orgel|organ|harp|gitaar|guitar|luit|lute|pizz/i;
 
 function h(tag, attrs, ...kids) {
@@ -287,7 +314,7 @@ export function createPlayer(opts) {
         if (i < 0) {
           const label = String(s.label || ('Balk ' + s.staff)).replace(/\s+\d+$/, (m0) => (s.partId != null ? '' : m0)).trim();
           i = parts.length;
-          parts.push({ key, label: label || 'Partij', autoDecay: DECAY_RE.test(label), decay: false, staves: [], level: 0, mine: false, hidden: !!s.hidden });
+          parts.push({ key, label: label || 'Partij', autoInst: instOf(label), autoDecay: DECAY_RE.test(label), decay: false, staves: [], level: 0, mine: false, hidden: !!s.hidden });
         }
         if (!s.hidden) parts[i].hidden = false;
         parts[i].staves.push(s.staff);
@@ -493,9 +520,11 @@ export function createPlayer(opts) {
     for (const part of data.parts) {
       part.mine = mine != null && part.staves.includes(mine);
       const k = over[part.key];
-      part.kind = k === 'piano' || k === 'vrouwen' || k === 'mannen' ? k : '';
-      part.auto = part.autoDecay ? 'piano' : part.autoVoice;
-      part.decay = part.kind ? part.kind === 'piano' : part.autoDecay;
+      part.kind = k === 'piano' || k === 'vrouwen' || k === 'mannen' || INSTRUMENTS.includes(k) ? k : '';
+      // instrument met een eigen klank: de eigen keuze, anders wat de naam zegt
+      part.inst = part.kind ? (INSTRUMENTS.includes(part.kind) ? part.kind : '') : part.autoInst;
+      part.auto = part.autoInst || (part.autoDecay ? 'piano' : part.autoVoice);
+      part.decay = part.inst ? !!SOUNDS[part.inst].decay : (part.kind ? part.kind === 'piano' : part.autoDecay);
       part.voice = part.kind && part.kind !== 'piano' ? part.kind : part.autoVoice;
       // voor de klank "vier stemmen": eerst de naam, anders (of als die niet bij de gekozen
       // stemsoort past) de gemiddelde toonhoogte
@@ -707,19 +736,20 @@ export function createPlayer(opts) {
 
     for (const g of partGains) { try { g.disconnect(); } catch (e) { /* negeren */ } }
     // stemmen van links (hoogste) naar rechts (laagste), toetsinstrument in het midden
-    const nv = data.parts.filter((p) => !p.decay).length;
+    const sung = (p) => !p.decay && !p.inst; // alleen zangstemmen over links en rechts verdelen
+    const nv = data.parts.filter(sung).length;
     let j = 0;
     partGains = data.parts.map((part) => {
       const g = ctx.createGain();
       g.gain.value = gainOf(part.level);
       let out = master;
-      if (!part.decay && nv > 1 && ctx.createStereoPanner) {
+      if (sung(part) && nv > 1 && ctx.createStereoPanner) {
         const pan = ctx.createStereoPanner();
         pan.pan.value = -0.6 + 1.2 * (j / (nv - 1));
         pan.connect(master);
         out = pan;
       }
-      if (!part.decay) j++;
+      if (sung(part)) j++;
       g.connect(out);
       return g;
     });
@@ -756,6 +786,22 @@ export function createPlayer(opts) {
     alt: { notes: range2(58, 76), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
     tenor: { notes: range2(48, 66), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
     bas: { notes: range2(46, 64), ext: 'mp3', vol: 0.6, len: 5.45, attack: 0.015, layers: true },
+    // orkestinstrumenten (VSCO 2 Community Edition): per opgenomen toon één opname; tabel uit tools/vsco2.pl
+    viool: { notes: [55, 57, 59, 62, 66, 69, 72, 76, 79, 83, 86], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    altviool: { notes: [48, 50, 52, 55, 59, 62, 65, 69, 72, 76, 79, 83, 86], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    cello: { notes: [36, 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    contrabas: { notes: [30, 31, 34, 36, 38, 40, 42, 44, 45, 49, 52, 56, 59], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    fluit: { notes: [60, 64, 69, 72, 76, 81, 84, 88, 93, 96], ext: 'mp3', vol: 0.6, len: 3.73, attack: 0.015 },
+    hobo: { notes: [58, 62, 65, 70, 74, 77, 82, 86, 89], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    klarinet: { notes: [50, 53, 58, 62, 65, 70, 74, 77, 82, 86, 89], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    fagot: { notes: [34, 37, 41, 45, 46, 48, 55, 60, 63, 68, 69, 72, 75], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
+    hoorn: { notes: [33, 36, 39, 43, 46, 50, 53, 57, 60, 74, 77], ext: 'mp3', vol: 0.6, len: 3.00, attack: 0.015 },
+    trompet: { notes: [53, 57, 60, 63, 67, 70, 74, 77, 81, 84], ext: 'mp3', vol: 0.6, len: 4.59, attack: 0.015 },
+    trombone: { notes: [34, 37, 39, 41, 46, 50, 53, 60, 61, 63, 65], ext: 'mp3', vol: 0.6, len: 3.20, attack: 0.015 },
+    tuba: { notes: [29, 34, 39, 41, 46, 50, 53, 58, 62], ext: 'mp3', vol: 0.6, len: 2.28, attack: 0.015 },
+    pauken: { notes: [42, 46, 49, 52, 54], ext: 'mp3', vol: 1.2, len: 3.95, decay: true },
+    harp: { notes: [28, 31, 35, 38, 41, 45, 48, 52, 55, 59, 62, 65, 69, 72, 76, 79, 83, 86, 89, 93, 95, 98, 101], ext: 'mp3', vol: 1.2, len: 1.83, decay: true },
+    orgel: { notes: [36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75, 78, 81, 84, 87, 90, 93, 96], ext: 'mp3', vol: 0.6, len: 4.95, attack: 0.015 },
   };
   let soundMode = 'echt'; // 'echt' (piano + koor), 'satb' (vrouwen- en mannenkoor), 'vier' (sopraan, alt, tenor, bas), 'toon'
   const samples = {};     // soort → Map(naam van de opname → AudioBuffer)
@@ -763,7 +809,9 @@ export function createPlayer(opts) {
   let vowelMode = 'a';    // klinker van de vier stemmen: een vaste, of 'tekst' (uit de liedtekst)
   const readVowel = () => { const v = typeof opts.vowel === 'function' ? opts.vowel() : 'a'; vowelMode = v === 'tekst' || VOWELS.includes(v) ? v : 'a'; };
   let samplesLoading = null;
+  const failed = new Set(); // opnames die niet te laden waren: niet steeds opnieuw proberen
   function kindOf(part) {
+    if (part.inst) return part.inst;
     if (part.decay) return 'piano';
     if (soundMode === 'satb' && part.voice) return part.voice;
     if (soundMode === 'vier' && part.voice4) return part.voice4;
@@ -785,7 +833,7 @@ export function createPlayer(opts) {
   // met drie sterktes alleen wat de noten echt gebruiken (elke opname kost geheugen).
   function neededFiles() {
     const out = new Map();
-    const add = (kind, key) => { if (!(samples[kind] && samples[kind].has(key))) out.set(kind + '/' + key, { kind, key }); };
+    const add = (kind, key) => { if (!(samples[kind] && samples[kind].has(key)) && !failed.has(kind + "/" + key)) out.set(kind + '/' + key, { kind, key }); };
     const layered = new Map();
     data.parts.forEach((part, i) => {
       const kind = kindOf(part);
@@ -819,7 +867,9 @@ export function createPlayer(opts) {
       await Promise.all(files.map(({ kind, key }) => fetch(new URL('../sounds/' + kind + '/' + key + '.' + SOUNDS[kind].ext, import.meta.url))
         .then((r) => { if (!r.ok) throw new Error('klank ' + kind + ' ' + key + ': ' + r.status); return r.arrayBuffer(); })
         .then((ab) => decodeFor(kind).decodeAudioData(ab))
-        .then((buf) => { (samples[kind] || (samples[kind] = new Map())).set(key, buf); })));
+        .then((buf) => { (samples[kind] || (samples[kind] = new Map())).set(key, buf); })
+        // één mislukte opname houdt de rest niet tegen (die noot klinkt dan als oefentoon)
+        .catch((e) => { failed.add(kind + "/" + key); console.error("[player] klank " + kind + "/" + key + " niet geladen", e); })));
       const kinds = Array.from(new Set(files.map((x) => x.kind)));
       console.info('[player] klanken geladen (' + kinds.join(', ') + ': ' + files.length + ' opnames) na ' + Math.round(performance.now() - t0) + ' ms');
       return true;
@@ -853,6 +903,11 @@ export function createPlayer(opts) {
       track(src, g);
       return { src, g };
     };
+    if (def.decay) { // harp, pauken: de toon sterft vanzelf weg en klinkt door na het loslaten
+      const v = mk(when, 0);
+      v.g.gain.setValueAtTime(vol, when);
+      return true;
+    }
     if (kind === 'piano') {
       const v = mk(when, 0);
       v.g.gain.setValueAtTime(vol, when);
