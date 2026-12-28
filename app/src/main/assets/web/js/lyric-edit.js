@@ -27,7 +27,7 @@ const CONTROL_SELECTOR =
 const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 const clone = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
 
-export function createLyricEdit({ stage, engine, annotations, ink, onChange, bar, onDone } = {}) {
+export function createLyricEdit({ stage, engine, annotations, ink, onChange, bar, onDone, settings } = {}) {
   if (!stage) throw new Error('createLyricEdit: stage ontbreekt');
   if (!engine || typeof engine.setLyricEdits !== 'function') throw new Error('createLyricEdit: engine ondersteunt geen tekstwijzigingen');
   if (!bar) throw new Error('createLyricEdit: balk ontbreekt');
@@ -243,6 +243,7 @@ export function createLyricEdit({ stage, engine, annotations, ink, onChange, bar
     if (isControl(e.target)) return;
     if (!inHost(e.clientX, e.clientY)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'touch' && settings && settings.fingerEdits === false) return; // alleen met de pen; de vinger bladert
     if (!e.isPrimary) { pending = null; return; }
     pending = { id: e.pointerId, x: e.clientX, y: e.clientY, t: now() };
   }

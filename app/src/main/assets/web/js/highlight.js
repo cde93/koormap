@@ -8,6 +8,14 @@
 // engine.js van data-kb-staff voorzien heeft.
 
 export const MARK_COLORS = ['#ffd54a', '#8bd17c', '#7cc4f2', '#f59ab5'];
+// Kleuren voor "mijn partij markeren": bewust andere dan die van de maatmarkeringen.
+export const MY_COLORS = ['#c9a2f2', '#ffb36b', '#5fd3c4', '#b8bcc4'];
+// Hoe de eigen partij opvalt (instelling myPartStyle): 'dim' = de rest vervaagt, 'mark' = een
+// gekleurde baan achter de eigen balk, 'uit' = niets. Per stuk aan of uit met doc.dimOthers.
+export function myPartStyle(settings) {
+  const v = settings && settings.myPartStyle;
+  return v === 'mark' || v === 'uit' ? v : 'dim';
+}
 
 const VOICE_GROUPS = [
   ['sopraan', 'soprano', 'sopr', 'sop', 's', 'canto', 'cantus', 'discant', 'sopran'],
@@ -140,7 +148,7 @@ export function createHighlight({ engine, stage, annotations, settings, onChange
     const svg = engine.svg;
     if (!svg) return;
     const my = doc.myPart;
-    const dim = !!doc.dimOthers && partExists(my);
+    const dim = !!doc.dimOthers && myPartStyle(settings) === 'dim' && partExists(my);
     for (const el of svg.querySelectorAll('[data-kb-staff]')) {
       const n = parseInt(el.getAttribute('data-kb-staff'), 10);
       el.classList.toggle('kb-dim', dim && n !== my);
@@ -184,6 +192,26 @@ export function createHighlight({ engine, stage, annotations, settings, onChange
     const sh = g.staffHeight || 20;
     const first = g.measures[0].index;
     const last = g.measures[g.measures.length - 1].index;
+
+    // Eigen partij markeren: een baan achter de eigen balk, per systeem aaneengesloten. Waar een
+    // maatmarkering over die balk ligt, wijkt de baan: twee kleuren over elkaar worden modderig.
+    if (doc.dimOthers && myPartStyle(settings) === 'mark' && partExists(doc.myPart)) {
+      const mine = doc.myPart;
+      const col = settings && /^#[0-9a-f]{6}$/i.test(settings.myPartColor || '') ? settings.myPartColor : MY_COLORS[0];
+      const op = Math.min(0.9, Math.max(0.1, Number(settings && settings.myPartStrength) || 0.4));
+      const pad = sh * 0.4;
+      let run = null;
+      const flush = () => { if (run) { rect(run.x, run.y, run.w, run.h, 'hl-mine', col).style.opacity = String(op); run = null; } };
+      for (const m of g.measures) {
+        const st = m.staves.find((x) => x.n === mine);
+        const taken = doc.measureMarks.some((mk) => !onHiddenStaff(mk) && covers(mk, m.index, mine));
+        if (!st || taken) { flush(); continue; }
+        const y = st.top - pad;
+        if (run && Math.abs(run.y - y) < 1 && Math.abs(run.x + run.w - m.x) < 2) run.w = m.x + m.w - run.x;
+        else { flush(); run = { x: m.x, y, w: m.w, h: st.bottom - st.top + 2 * pad }; }
+      }
+      flush();
+    }
 
     // Markeringen
     for (const mark of doc.measureMarks) {

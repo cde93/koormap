@@ -1,4 +1,5 @@
 import { storage } from './storage.js';
+import { MY_COLORS, myPartStyle } from './highlight.js';
 import { driveSync } from './drive-sync.js';
 import { workMap, programme, partName } from './works.js';
 
@@ -991,6 +992,45 @@ export function mountLibrary(root, { onOpen }) {
         },
       }, t));
 
+      // Mijn partij: dimmen, markeren of niets; sterkte en kleur van de markering.
+      const STY = [['uit', 'Niet'], ['dim', 'Andere partijen dimmen'], ['mark', 'Mijn partij markeren']];
+      const curSty = myPartStyle(s);
+      const styBtns = STY.map(([v, t]) => h('button', {
+        class: 'btn', 'aria-pressed': String(curSty === v),
+        onClick: () => {
+          styBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(STY[i][0] === v)));
+          save({ myPartStyle: v });
+        },
+      }, t));
+      const strPct = Math.round(Math.min(0.9, Math.max(0.1, Number(s.myPartStrength) || 0.4)) * 100);
+      const strOut = h('span', { class: 'set-value' }, strPct + '%');
+      const str = h('input', { type: 'range', min: '10', max: '90', step: '5', value: String(strPct), id: 'set-mystrength', class: 'set-range' });
+      const curCol = /^#[0-9a-f]{6}$/i.test(s.myPartColor || '') ? s.myPartColor.toLowerCase() : MY_COLORS[0];
+      const sample = h('span', { class: 'set-mysample', 'aria-hidden': 'true' }, '♪ ♩ ♫');
+      const paintSample = (c, o) => { sample.style.setProperty('--c', c); sample.style.setProperty('--o', String(o)); };
+      let colNow = curCol;
+      paintSample(curCol, strPct / 100);
+      let strTimer = null;
+      str.addEventListener('input', () => {
+        strOut.textContent = str.value + '%';
+        paintSample(colNow, Number(str.value) / 100);
+        clearTimeout(strTimer);
+        strTimer = setTimeout(() => save({ myPartStrength: Number(str.value) / 100 }), 250);
+      });
+      const own = h('input', { type: 'color', class: 'set-color', value: curCol, title: 'Eigen kleur kiezen', 'aria-label': 'Eigen kleur kiezen' });
+      const pickCol = (c) => {
+        colNow = c;
+        colBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(MY_COLORS[i] === c)));
+        own.value = c;
+        paintSample(c, Number(str.value) / 100);
+        save({ myPartColor: c });
+      };
+      const colBtns = MY_COLORS.map((c) => h('button', {
+        class: 'set-swatch', style: 'background:' + c, 'aria-pressed': String(curCol === c), title: 'Kleur ' + c, 'aria-label': 'Kleur ' + c,
+        onClick: () => pickCol(c),
+      }));
+      own.addEventListener('change', () => pickCol(own.value.toLowerCase()));
+
       const SND = [['echt', 'Eén koor'], ['satb', 'Vrouwen en mannen'], ['vier', 'Vier stemmen (proef)'], ['toon', 'Oefentoon']];
       const VOW = [['a', 'a'], ['o', 'o'], ['oe', 'oe'], ['ie', 'ie'], ['e', 'e'], ['tekst', 'Uit de tekst']];
       const curVow = VOW.some((x) => x[0] === s.audioVowel) ? s.audioVowel : 'a';
@@ -1083,12 +1123,16 @@ export function mountLibrary(root, { onOpen }) {
           card(null,
             row('Mijn stem', 'In de partituur wordt de partij met deze naam uitgelicht.',
               [voice, h('datalist', { id: 'lib-voices' }, VOICES.map((v) => h('option', { value: v }))), voiceChips], { stack: true }),
-            row(['Andere partijen dimmen ', dimOut], 'Hoe sterk de andere partijen vervagen als je "mijn partij" hebt gekozen. 0% is niet dimmen.', dim, { stack: true })),
+            row('Mijn partij laten opvallen', 'Dimmen laat de andere partijen vervagen. Markeren legt een gekleurde baan achter je eigen partij en laat de rest zoals die is. Per stuk uitzetten kan met de knop Mijn partij.', h('div', { class: 'seg' }, styBtns), { stack: true }),
+            row(['Andere partijen dimmen ', dimOut], 'Bij dimmen: hoe sterk de andere partijen vervagen. 0% is niet dimmen.', dim, { stack: true }),
+            row(['Sterkte van de markering ', strOut], 'Bij markeren: hoe stevig de kleur achter je partij staat.', [str, sample], { stack: true }),
+            row('Kleur van de markering', 'Andere kleuren dan die van het markeren van maten, zodat ze uit elkaar te houden zijn.', h('div', { class: 'set-swatches' }, colBtns, own), { stack: true })),
         ]],
         ['pen', 'Pen en vinger', 'Schrijven, tekens plaatsen en de knop op de pen.', [
           card(null,
             toggle('Pen schrijft direct', 'Zonder eerst het pengereedschap te kiezen.', 'penWrites'),
-            toggle('Schrijven met de vinger', 'Ook met de vinger schrijven en tekens plaatsen. Uit: alleen met de pen, de vinger bladert.', 'fingerDraws')),
+            toggle('Schrijven met de vinger', 'Ook met de vinger schrijven en tekens plaatsen. Uit: alleen met de pen, de vinger bladert.', 'fingerDraws'),
+            toggle('Markeren en wijzigen met de vinger', 'Ook met de vinger maten markeren, noten wijzigen en tekst wijzigen. Uit: alleen met de pen, de vinger bladert.', 'fingerEdits')),
           card('Knop op de pen',
             penSelect('Enkele klik', 'penClick1', 'gum'),
             penSelect('Dubbelklik', 'penClick2', 'tekens'),

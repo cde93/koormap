@@ -553,6 +553,11 @@
   outline-offset: -2px;
 }
 
+.hl-mine {
+  position: absolute;
+  border-radius: 4px;
+}
+
 .hl-mypart {
   position: absolute;
   border-radius: 2px;

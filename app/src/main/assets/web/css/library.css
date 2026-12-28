@@ -337,3 +337,18 @@ label.set-row { cursor: pointer; }
 /* in een concertrij krimpen componist en plek eerst, pas daarna de titel */
 .lib-crow .lib-composer { flex-shrink: 1000000; min-width: 0; }
 .lib-place:empty { display: none; }
+
+/* Mijn partij markeren: kleurkeuze en voorbeeld */
+.set-swatches { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.set-swatch {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 2px solid transparent; padding: 0; cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.set-swatch[aria-pressed="true"] { border-color: var(--bg, #fff); box-shadow: 0 0 0 3px var(--accent, #2a6fdb); }
+.set-color { width: 56px; height: 44px; padding: 0; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 8px; background: none; cursor: pointer; }
+.set-mysample {
+  display: inline-block; position: relative; margin-top: 6px; padding: 4px 18px;
+  font-size: 22px; letter-spacing: 6px; color: #111; background: #fff; border-radius: 6px; isolation: isolate;
+}
+.set-mysample::before { content: ''; position: absolute; inset: 3px; border-radius: 4px; background: var(--c); opacity: var(--o); z-index: -1; }

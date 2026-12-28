@@ -9,7 +9,7 @@
 
 import { storage } from './storage.js';
 import { createEngine } from './engine.js';
-import { createHighlight, MARK_COLORS, guessPart } from './highlight.js';
+import { createHighlight, MARK_COLORS, guessPart, myPartStyle } from './highlight.js';
 import { createInk, mountInkToolbar } from './ink.js';
 import { createSymbols, mountSymbolPalette } from './symbols.js';
 import { createNoteEdit } from './note-edit.js';
@@ -552,7 +552,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     const hiddenN = currentHidden().size;
     partBadge.textContent = st ? shortLabel(st.label) : '';
     partBadge.hidden = !st;
-    partBtn.classList.toggle('is-active', !!st && !!highlight && highlight.dimOthers);
+    partBtn.classList.toggle('is-active', !!st && !!highlight && highlight.dimOthers && myPartStyle(settings) !== 'uit');
     partBtn.classList.toggle('has-hidden', hiddenN > 0);
     let t = 'Partijen';
     if (st) t += ' — mijn partij: ' + st.label;
@@ -1648,15 +1648,24 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       onclick: () => pick(null),
     }));
     popover.append(h('hr'));
-    popover.append(popItem('Andere partijen dimmen', {
-      role: 'menuitemcheckbox',
-      check: highlight.dimOthers,
-      onclick: () => {
-        highlight.setDimOthers(!highlight.dimOthers);
-        updatePartBtn();
-        renderPartMenu();
-      },
-    }));
+    // Hoe de eigen partij opvalt: uit geldt voor dit stuk, dimmen of markeren voor alle stukken.
+    popover.append(h('div', { class: 'sv-pop-title', text: 'Laten opvallen' }));
+    const style = highlight.dimOthers ? myPartStyle(settings) : 'uit';
+    const setStyle = (v) => {
+      if (v === 'uit') highlight.setDimOthers(false);
+      else {
+        if (settings.myPartStyle !== v) {
+          settings.myPartStyle = v;
+          storage.saveSettings({ myPartStyle: v }).catch((e) => console.error(e));
+        }
+        if (highlight.dimOthers) highlight.render(); else highlight.setDimOthers(true);
+      }
+      updatePartBtn();
+      renderPartMenu();
+    };
+    for (const [v, text] of [['uit', 'Niet'], ['dim', 'Andere partijen dimmen'], ['mark', 'Mijn partij markeren']]) {
+      popover.append(popItem(text, { role: 'menuitemradio', active: style === v, onclick: () => setStyle(v) }));
+    }
     const cur = staves.find((s) => s.staff === my);
     if (cur && cur.label !== settings.myVoice) {
       popover.append(popItem('“' + cur.label + '” onthouden als mijn stem', {
@@ -1952,7 +1961,9 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     closePopover();
-    if (highlight && highlight.markMode && highlight.beginMark(e.clientX, e.clientY)) {
+    // Markeren met de vinger uitgezet: de vinger bladert dan gewoon.
+    const fingerOff = e.pointerType === 'touch' && settings.fingerEdits === false;
+    if (highlight && highlight.markMode && !fingerOff && highlight.beginMark(e.clientX, e.clientY)) {
       gesture = { kind: 'mark', id: e.pointerId };
       try { main.setPointerCapture(e.pointerId); } catch (err) { /* niet kritiek */ }
       e.preventDefault();
@@ -2337,7 +2348,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       }
       if (!isPdf) {
         try {
-          noteEdit = createNoteEdit({ stage, engine, annotations: doc, ink, onChange: markDirty });
+          noteEdit = createNoteEdit({ stage, engine, annotations: doc, ink, onChange: markDirty, settings });
           noteEdit.subscribe(updateNoteBtn);
           noteBtn.disabled = false;
           // Kiest de gebruiker een pengereedschap, dan stopt het wijzigen van noten.
@@ -2354,7 +2365,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       }
       if (!isPdf) {
         try {
-          lyricEdit = createLyricEdit({ stage, engine, annotations: doc, ink, onChange: markDirty, bar: lyricbar, onDone: () => setLyricMode(false) });
+          lyricEdit = createLyricEdit({ stage, engine, annotations: doc, ink, onChange: markDirty, settings, bar: lyricbar, onDone: () => setLyricMode(false) });
           lyricEdit.subscribe(updateLyricBtn);
           // Alleen als de tekst in het bestand terug te vinden is (MusicXML per partij).
           lyricBtn.hidden = !lyricEdit.available;

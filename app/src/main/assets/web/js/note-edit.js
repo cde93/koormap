@@ -113,7 +113,7 @@ function samePitch(a, b) {
 
 // ---- module ----------------------------------------------------------------
 
-export function createNoteEdit({ stage, engine, annotations, ink, onChange } = {}) {
+export function createNoteEdit({ stage, engine, annotations, ink, onChange, settings } = {}) {
   if (!stage) throw new Error('createNoteEdit: stage ontbreekt');
   if (!engine || typeof engine.setNoteEdits !== 'function') throw new Error('createNoteEdit: engine ondersteunt geen nootwijzigingen');
   const ann = annotations || {};
@@ -541,6 +541,7 @@ export function createNoteEdit({ stage, engine, annotations, ink, onChange } = {
     if (isControl(e.target)) return;
     if (!inHost(e.clientX, e.clientY)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'touch' && settings && settings.fingerEdits === false) return; // alleen met de pen; de vinger bladert
     if (!e.isPrimary) { pending = null; return; }
     pending = { id: e.pointerId, x: e.clientX, y: e.clientY, t: now() };
   }

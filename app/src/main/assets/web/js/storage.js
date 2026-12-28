@@ -11,6 +11,10 @@ export const DEFAULT_SETTINGS = {
   myVoice: '',
   zoom: 1,
   fingerDraws: false,
+  fingerEdits: true, // maten markeren, noten en tekst wijzigen ook met de vinger (uit: alleen met de pen)
+  myPartStyle: 'dim', // hoe de eigen partij opvalt: 'dim' (rest vervaagt), 'mark' (gekleurde baan) of 'uit'
+  myPartColor: '#c9a2f2', // kleur van die baan
+  myPartStrength: 0.4, // dekking van die baan (0,1–0,9)
   penWrites: true, // pen schrijft direct, zonder eerst het pengereedschap te kiezen
   keepScreenOn: true,
   penClick1: 'gum', // knop op de pen: enkele klik
