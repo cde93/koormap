@@ -668,7 +668,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           bar: playbar,
           myStaff: () => (doc && doc.myPart != null ? doc.myPart : null),
           hint: penHint,
-          sound: () => (settings.audioSound === 'toon' || settings.audioSound === 'satb' ? settings.audioSound : 'echt'),
+          sound: () => (['toon', 'satb', 'vier'].includes(settings.audioSound) ? settings.audioSound : 'echt'),
           softLevel: () => Math.min(0.9, Math.max(0.05, Number(settings.audioSoft) || 0.3)),
           partSounds,
           othersSoft: () => settings.audioOthersSoft === true,
@@ -849,7 +849,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
         clearTimeout(timer);
         timer = setTimeout(() => saveSetting({ audioSoft: Number(range.value) / 100 }), 300);
       });
-      const snd = settings.audioSound === 'toon' || settings.audioSound === 'satb' ? settings.audioSound : 'echt';
+      const snd = ['toon', 'satb', 'vier'].includes(settings.audioSound) ? settings.audioSound : 'echt';
       rest.push(
         h('div', { class: 'sv-mix-head', text: 'Klank' }),
         h('label', { class: 'sv-mix-row', for: titleId + '-soft' }, h('span', {}, 'Volume van “zacht” ', out), range),
@@ -857,6 +857,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
           seg('Klank van de zangstemmen', [
             ['echt', 'Koor', 'Alle zangstemmen als één koor'],
             ['satb', 'Vrouwen en mannen', 'Vrouwen- en mannenstemmen met een eigen koorklank'],
+            ['vier', 'Vier stemmen', 'Proef: sopraan, alt, tenor en bas elk met een eigen klank, zacht en hard gezongen'],
             ['toon', 'Toon', 'Alles als eenvoudige oefentoon'],
           ], snd, (v) => { saveSetting({ audioSound: v }); apply(false); redrawRest(); })));
       return rest;

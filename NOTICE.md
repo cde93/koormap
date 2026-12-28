@@ -11,6 +11,7 @@ Die voorwaarden gelden los van de licentie van Koormap.
 | Tinos (lettertype voor liedtekst) | `app/src/main/assets/web/fonts/` | SIL Open Font License 1.1 | https://github.com/googlefonts/tinos |
 | Piano- en koorklank uit FluidR3_GM | `app/src/main/assets/web/sounds/piano/`, `sounds/koor/` | CC BY 3.0 | https://github.com/gleitz/midi-js-soundfonts |
 | Vrouwen- en mannenkoor uit Sonatina Symphonic Orchestra | `app/src/main/assets/web/sounds/vrouwen/`, `sounds/mannen/` | CC Sampling Plus 1.0 | https://github.com/peastman/sso |
+| Sopraan, alt, tenor en bas uit epic-choir (afgeleid van VocalSet) | `app/src/main/assets/web/sounds/sopraan/`, `sounds/alt/`, `sounds/tenor/`, `sounds/bas/` | CC BY 4.0 | https://github.com/thepok/epic-choir · https://doi.org/10.5281/zenodo.1442513 |
 | AndroidX (core-ktx, activity-ktx, webkit) | niet in de repo; wordt bij het bouwen opgehaald | Apache 2.0 | https://developer.android.com/jetpack/androidx |
 
 ## Toelichting

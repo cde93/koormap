@@ -299,12 +299,11 @@ export function createPlayer(opts) {
         const l = part.label.toLowerCase();
         if (/^(s|a|s\d|a\d)$|sop|alt|mez|cant|disc|vrouw|women|treble/.test(l)) part.autoVoice = 'vrouwen';
         else if (/^(t|b|t\d|b\d)$|ten|bas|bar|man|men/.test(l)) part.autoVoice = 'mannen';
-        else {
-          let sum = 0;
-          let cnt = 0;
-          for (const n of midi.notes) if (tp.get(n.tr) === i) { sum += n.p; cnt++; }
-          part.autoVoice = cnt && sum / cnt < 61 ? 'mannen' : 'vrouwen';
-        }
+        let sum = 0;
+        let cnt = 0;
+        for (const n of midi.notes) if (tp.get(n.tr) === i) { sum += n.p; cnt++; }
+        part.avg = cnt ? sum / cnt : 60; // gemiddelde toonhoogte
+        if (!part.autoVoice) part.autoVoice = part.avg < 61 ? 'mannen' : 'vrouwen';
       }
       // maten in tikken (via het tempo uit het bestand), zodat eigen tempo's alles kunnen omrekenen
       const ft = midi.tempos;
@@ -435,6 +434,7 @@ export function createPlayer(opts) {
     for (const n of data.raw) {
       const pi = data.tp.get(n.tr);
       const pts = on && pi != null ? (curves[pi] || fallback) : null;
+      n.lv = null;
       if (!pts) { n.g = 1; continue; }
       const lv = Math.min(8, Math.max(1, level(pts, n.tick)));
       const i = Math.floor(lv);
@@ -443,6 +443,7 @@ export function createPlayer(opts) {
       const acc = data.dyn.accents[pi];
       if (acc && acc.some((t) => Math.abs(t - n.tick) <= data.div / 16)) g *= Math.pow(1.45, Math.min(1.5, range));
       n.g = g;
+      n.lv = 5 + (lv - 5) * Math.min(1, range); // voor de keuze van de opname (zacht, midden, hard)
     }
   }
 
@@ -458,6 +459,13 @@ export function createPlayer(opts) {
       part.auto = part.autoDecay ? 'piano' : part.autoVoice;
       part.decay = part.kind ? part.kind === 'piano' : part.autoDecay;
       part.voice = part.kind && part.kind !== 'piano' ? part.kind : part.autoVoice;
+      // voor de klank "vier stemmen": eerst de naam, anders (of als die niet bij de gekozen
+      // stemsoort past) de gemiddelde toonhoogte
+      const l = part.label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      let v4 = /sop|cant|disc|treble|^s\d?$/.test(l) ? 'sopraan' : (/alt|mez|^a\d?$/.test(l) ? 'alt' : (/ten|^t\d?$/.test(l) ? 'tenor' : (/bas|bar|^b\d?$/.test(l) ? 'bas' : '')));
+      const female = part.voice === 'vrouwen';
+      if (!v4 || female !== (v4 === 'sopraan' || v4 === 'alt')) v4 = female ? (part.avg >= 67 ? 'sopraan' : 'alt') : (part.avg >= 55 ? 'tenor' : 'bas');
+      part.voice4 = v4;
     }
     const soft = typeof opts.othersSoft === 'function' && !!opts.othersSoft() && data.parts.some((p) => p.mine);
     for (const part of data.parts) part.level = levels.has(part.key) ? levels.get(part.key) : (soft && !part.mine ? 1 : 0);
@@ -475,7 +483,7 @@ export function createPlayer(opts) {
     drawParts();
     if (ctx && useSamples) {
       await loadSamples();
-      if (data && data.parts.some((p) => !samples[kindOf(p)])) await loadSamples();
+      if (data && neededFiles().length) await loadSamples();
     }
   }
 
@@ -522,7 +530,7 @@ export function createPlayer(opts) {
     // één tempo van 120 aan het begin = het bestand geeft zelf geen tempo (standaardwaarde)
     data.noFileTempo = data.fileTempos.length === 1 && data.fileTempos[0].us === 500000;
     data.tempoAt = (tick) => { const tp = entry(tick + 2); const q = beatQ(tick); return { bpm: tp.own ? tp.bpm : 60e6 / tp.us / q, own: !!tp.own, dotted: q !== 1 }; };
-    data.notes = data.raw.map((n) => { const t = secOf(n.tick); return { t, d: Math.max(0.03, secOf(n.tick + n.dur) - t), p: n.p, v: n.v, tr: n.tr, g: n.g == null ? 1 : n.g }; });
+    data.notes = data.raw.map((n) => { const t = secOf(n.tick); return { t, d: Math.max(0.03, secOf(n.tick + n.dur) - t), p: n.p, v: n.v, tr: n.tr, g: n.g == null ? 1 : n.g, lv: n.lv == null ? null : n.lv }; });
     data.notes.sort((a, b) => a.t - b.t);
     let end = 0;
     for (const n of data.notes) if (n.t + n.d > end) end = n.t + n.d;
@@ -697,40 +705,69 @@ export function createPlayer(opts) {
   // ---- opgenomen klanken (sounds/piano, sounds/koor: elke derde toon, de rest wordt bijgestemd) ----
   const range = (lo, hi) => { const a = []; for (let m = lo; m <= hi; m += 3) a.push(m); return a; };
   // notes: opgenomen tonen (MIDI); tune: afwijking van de opname in cent; len: lengte in s
+  const range2 = (lo, hi) => { const a = []; for (let m = lo; m <= hi; m += 2) a.push(m); return a; };
   const SOUNDS = {
     piano: { notes: range(21, 108), ext: 'mp3', vol: 1.7, len: 3.1 },
     koor: { notes: range(36, 84), ext: 'mp3', vol: 2.4, len: 3.1 },
     vrouwen: { notes: range(67, 82), ext: 'wav', vol: 0.5, len: 3.25, attack: 0.07, tune: { 67: 16, 70: 1, 73: -7, 76: 7, 79: 11, 82: 11 } },
     mannen: { notes: range(43, 64), ext: 'wav', vol: 0.5, len: 3.25, attack: 0.07, tune: { 43: 1, 46: 15, 49: -15, 52: 2, 55: 11, 58: 6, 61: -3, 64: 8 } },
+    // vier stemmen (epic-choir): elke tweede toon, per toon drie opnames: zacht (p), midden (m), hard (f)
+    sopraan: { notes: range2(60, 78), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
+    alt: { notes: range2(58, 76), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
+    tenor: { notes: range2(48, 66), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
+    bas: { notes: range2(46, 64), ext: 'mp3', vol: 0.6, len: 5.95, attack: 0.02, layers: true },
   };
-  let soundMode = 'echt'; // 'echt' (piano + koor), 'satb' (piano + vrouwen- en mannenkoor), 'toon'
-  const samples = {};     // soort → Map(midi → AudioBuffer)
+  let soundMode = 'echt'; // 'echt' (piano + koor), 'satb' (vrouwen- en mannenkoor), 'vier' (sopraan, alt, tenor, bas), 'toon'
+  const samples = {};     // soort → Map(naam van de opname → AudioBuffer)
   let samplesLoading = null;
   function kindOf(part) {
     if (part.decay) return 'piano';
     if (soundMode === 'satb' && part.voice) return part.voice;
+    if (soundMode === 'vier' && part.voice4) return part.voice4;
     return 'koor';
+  }
+  // Naam van de opname voor een noot: de dichtstbijzijnde opgenomen toon, en bij klanken met
+  // drie sterktes ook welke daarvan (volgt de dynamiek; zonder dynamiek de middelste).
+  function baseOf(def, p) {
+    let base = def.notes[0];
+    for (const m of def.notes) if (Math.abs(m - p) < Math.abs(base - p)) base = m;
+    return base;
+  }
+  function sampleKey(def, n, base) {
+    if (!def.layers) return String(base);
+    return base + (n.lv == null ? 'm' : (n.lv < 3.75 ? 'p' : (n.lv > 5.5 ? 'f' : 'm')));
+  }
+  // Opnames die dit stuk nodig heeft en die nog niet geladen zijn → [{ kind, key }]. Van klanken
+  // met drie sterktes alleen wat de noten echt gebruiken (elke opname kost geheugen).
+  function neededFiles() {
+    const out = new Map();
+    const add = (kind, key) => { if (!(samples[kind] && samples[kind].has(key))) out.set(kind + '/' + key, { kind, key }); };
+    const layered = new Map();
+    data.parts.forEach((part, i) => {
+      const kind = kindOf(part);
+      if (SOUNDS[kind].layers) layered.set(i, kind);
+      else for (const m of SOUNDS[kind].notes) add(kind, String(m));
+    });
+    if (layered.size) {
+      for (const n of data.notes) {
+        const kind = layered.get(data.tp.get(n.tr));
+        if (kind) add(kind, sampleKey(SOUNDS[kind], n, baseOf(SOUNDS[kind], n.p)));
+      }
+    }
+    return Array.from(out.values());
   }
   async function loadSamples() {
     if (samplesLoading) return samplesLoading;
-    const kinds = Array.from(new Set(data.parts.map(kindOf))).filter((k) => !samples[k]);
-    if (!kinds.length) return true;
+    const files = neededFiles();
+    if (!files.length) return true;
     samplesLoading = (async () => {
       const t0 = performance.now();
-      for (const kind of kinds) {
-        const def = SOUNDS[kind];
-        const map = new Map();
-        const jobs = [];
-        for (const m of def.notes) {
-          jobs.push(fetch(new URL('../sounds/' + kind + '/' + m + '.' + def.ext, import.meta.url))
-            .then((r) => { if (!r.ok) throw new Error('klank ' + kind + ' ' + m + ': ' + r.status); return r.arrayBuffer(); })
-            .then((ab) => ctx.decodeAudioData(ab))
-            .then((buf) => { map.set(m, buf); }));
-        }
-        await Promise.all(jobs);
-        samples[kind] = map;
-      }
-      console.info('[player] klanken geladen (' + kinds.join(', ') + ') na ' + Math.round(performance.now() - t0) + ' ms');
+      await Promise.all(files.map(({ kind, key }) => fetch(new URL('../sounds/' + kind + '/' + key + '.' + SOUNDS[kind].ext, import.meta.url))
+        .then((r) => { if (!r.ok) throw new Error('klank ' + kind + ' ' + key + ': ' + r.status); return r.arrayBuffer(); })
+        .then((ab) => ctx.decodeAudioData(ab))
+        .then((buf) => { (samples[kind] || (samples[kind] = new Map())).set(key, buf); })));
+      const kinds = Array.from(new Set(files.map((x) => x.kind)));
+      console.info('[player] klanken geladen (' + kinds.join(', ') + ': ' + files.length + ' opnames) na ' + Math.round(performance.now() - t0) + ' ms');
       return true;
     })().catch((e) => { console.error('[player] klanken laden mislukt; oefentoon gebruikt', e); return false; });
     try { return await samplesLoading; } finally { samplesLoading = null; }
@@ -745,9 +782,8 @@ export function createPlayer(opts) {
     const kind = kindOf(part);
     const def = SOUNDS[kind];
     const map = samples[kind];
-    let base = def.notes[0];
-    for (const m of def.notes) if (Math.abs(m - n.p) < Math.abs(base - n.p)) base = m;
-    const buf = map.get(base);
+    const base = baseOf(def, n.p);
+    const buf = map.get(sampleKey(def, n, base));
     if (!buf) return false;
     const pr = Math.pow(2, (n.p - base) / 12 - ((def.tune && def.tune[base]) || 0) / 1200) * (pitch / 440);
     const vol = (0.35 + 0.65 * (n.v / 127)) * def.vol * n.g;
@@ -1002,8 +1038,7 @@ export function createPlayer(opts) {
     soundMode = typeof opts.sound === 'function' ? opts.sound() : 'echt';
     useSamples = soundMode !== 'toon';
     if (useSamples) {
-      const need = data.parts.some((p) => !samples[kindOf(p)]);
-      if (need) hint('Klanken laden…');
+      if (neededFiles().length) hint('Klanken laden…');
       await loadSamples();
     }
     if (destroyed || !open || playing) return;

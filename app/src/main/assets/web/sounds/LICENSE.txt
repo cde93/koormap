@@ -14,3 +14,12 @@ Vrijgegeven onder de Creative Commons Sampling Plus 1.0-licentie
 (https://creativecommons.org/licenses/sampling+/1.0/). Let op: die licentie staat verspreiden
 toe voor niet-commercieel gebruik; bij commerciële verspreiding van de app moeten deze
 klanken eruit.
+
+Klanken in sopraan/, alt/, tenor/ en bas/: koorklank per stem uit epic-choir v1.0 van thepok
+(https://github.com/thepok/epic-choir), klinker "ah", in drie sterktes (p, m, f). Hier ingekort
+tot 6 s, mono, mp3, op gelijke sterkte gezet; elke tweede toon. Omgezet met tools/epic-choir.sh.
+Vrijgegeven onder de Creative Commons Attribution 4.0-licentie
+(https://creativecommons.org/licenses/by/4.0/). Verplichte vermelding:
+"Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), CC BY 4.0,
+https://doi.org/10.5281/zenodo.1442513 — epic-choir by thepok". De opnames zijn bewerkt; de
+makers van VocalSet hebben deze bewerking niet onderschreven.
