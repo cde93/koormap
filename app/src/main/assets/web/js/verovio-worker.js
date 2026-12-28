@@ -2397,7 +2397,7 @@ function audioLyrics(mei, map) {
   for (const ev of map || []) {
     if (!ev || !Array.isArray(ev.on)) continue;
     for (const id of ev.on) {
-      const x = syl.get(String(id));
+      const x = syl.get(String(id).replace(/-rend\d+$/, "")); // ook de kopie van een herhaling
       if (x) out.push([x[0], Number(ev.tstamp) || 0, x[1]]);
     }
   }
@@ -2441,6 +2441,18 @@ function audioDynamics(mei, byId) {
   return out;
 }
 
+// Bij herhalingstekens speelt Verovio de herhaalde maten als kopieën met een eigen id
+// ("<id>-rend2"). → het id van de genoteerde maat of noot waar de kopie bij hoort.
+function notatedId(t, id) {
+  const s = String(id);
+  if (!/-rend\d+$/.test(s)) return s;
+  try {
+    const all = typeof t.getExpansionIdsForElement === 'function' ? t.getExpansionIdsForElement(s) : null;
+    if (Array.isArray(all) && all.length && all[0]) return String(all[0]);
+  } catch (e) { /* dan op naam */ }
+  return s.replace(/-rend\d+$/, '');
+}
+
 // Afspeelgegevens van het volledig geladen stuk: het MIDI-bestand van Verovio (base64; één
 // spoor per balk, in balkvolgorde) en per maat het begintijdstip in ms. Alleen op verzoek
 // (afspelen); kost niets zolang er niet afgespeeld wordt.
@@ -2453,8 +2465,7 @@ function doAudio(m) {
   // voor het geluid. Wat in beeld staat blijft ongemoeid. De maten gaan in volgorde terug
   // (`order`: [rangnummer van de maat in het stuk, tijd]), want de id's van dit tweede document zijn
   // andere dan die in beeld. Het rangnummer komt uit de volgorde van de maten in dit document.
-  // Bij herhalingen speelt Verovio kopieën met nieuwe id's: die tellen (net als bij het gewone
-  // afspelen) niet mee voor de plek in beeld.
+  // Bij herhalingen speelt Verovio kopieën met nieuwe id's: die horen bij de genoteerde maat.
   if (m.all && cur.hk && cur.hk !== 'dom:' && src != null && cur.srcKey === srcKey) {
     let tk2 = null;
     try {
@@ -2471,7 +2482,7 @@ function doAudio(m) {
       const order = [];
       for (const ev of map) {
         if (!ev || !ev.measureOn) continue;
-        const r = rank.get(String(ev.measureOn));
+        const r = rank.get(notatedId(tk2, ev.measureOn));
         if (r != null) order.push([r, Number(ev.tstamp) || 0]);
       }
       console.info('[verovio-worker] afspeelgegevens met verborgen partijen klaar na ' + (Date.now() - t0) + ' ms');
@@ -2491,7 +2502,7 @@ function doAudio(m) {
     const midi = tk.renderToMIDI();
     const map = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) || [];
     const measures = [];
-    for (const ev of map) if (ev && ev.measureOn) measures.push([String(ev.measureOn), Number(ev.tstamp) || 0]);
+    for (const ev of map) if (ev && ev.measureOn) measures.push([notatedId(tk, ev.measureOn), Number(ev.tstamp) || 0]);
     console.info('[verovio-worker] afspeelgegevens klaar na ' + (Date.now() - t0) + ' ms');
     const mei = audioMei(tk);
     const dynamics = audioDynamics(mei, true);

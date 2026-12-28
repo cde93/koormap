@@ -297,7 +297,28 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
   const themeBtn = ibtn('sun', 'Thema wisselen', () => cycleTheme(), 'sv-theme sv-wide');
   const moreBtn = ibtn('more', 'Meer: zoom en thema', () => toggleMoreMenu(), 'sv-more sv-narrow');
   moreBtn.setAttribute('aria-haspopup', 'menu');
-  const prevBtn = ibtn('prev', 'Vorige pagina', () => turn(-1));
+  // Kort tikken: vorige pagina. Lang drukken: terug naar bladzijde 1.
+  let prevHeld = false;
+  let prevTimer = null;
+  const prevBtn = ibtn('prev', 'Vorige pagina (lang drukken: naar bladzijde 1)', () => {
+    if (prevHeld) { prevHeld = false; return; }
+    turn(-1);
+  });
+  prevBtn.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    prevHeld = false;
+    clearTimeout(prevTimer);
+    prevTimer = setTimeout(() => {
+      if (destroyed || !engine || !ready || engine.page <= 1) return;
+      prevHeld = true; // het loslaten telt daarna niet meer als tik
+      gotoPage(1);
+      penHint('Bladzijde 1');
+    }, 550);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
+    prevBtn.addEventListener(ev, () => { clearTimeout(prevTimer); if (ev !== 'pointerup') prevHeld = false; });
+  }
+  prevBtn.addEventListener('contextmenu', (e) => e.preventDefault());
   const nextBtn = ibtn('next', 'Volgende pagina', () => turn(1));
   const zoomOutBtn = ibtn('zoomOut', 'Kleiner', () => stepZoom(-1));
   const zoomInBtn = ibtn('zoomIn', 'Groter', () => stepZoom(1));

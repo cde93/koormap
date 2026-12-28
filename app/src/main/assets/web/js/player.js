@@ -420,22 +420,21 @@ export function createPlayer(opts) {
   function dynCurves(list, measures, midi, firstTrack, tp, nParts) {
     const LV = { pppp: 1, ppp: 1, pp: 2, p: 3, mp: 4, mf: 5, f: 6, ff: 7, fff: 8, ffff: 8 };
     const whole = midi.div * 4;
-    const tickAt = (index, ts) => {
-      const mm = measures.find((x) => x.index === index);
-      if (!mm) return null;
+    // Een maat die door een herhalingsteken vaker klinkt, staat vaker in de lijst: elk teken
+    // geldt bij elke keer. → de tikken van (maat, tel), oplopend.
+    const ticksAt = (index, ts) => measures.filter((x) => x.index === index).map((mm) => {
       let den = 4;
       for (const sg of midi.sigs) if (sg.tick <= mm.tick + 2) den = sg.den; else break;
       return Math.round(mm.tick + Math.max(0, ts - 1) * (4 / den) * midi.div);
-    };
+    }).sort((a, b) => a - b);
     const ev = Array.from({ length: nParts }, () => []);
     const accents = Array.from({ length: nParts }, () => []);
-    for (const x of list) {
+    for (const x of list) for (const tick of ticksAt(x.index, x.ts)) {
       const pi = tp.get(firstTrack + x.k);
-      const tick = tickAt(x.index, x.ts);
-      if (pi == null || tick == null) continue;
+      if (pi == null) continue;
       if (x.form) {
-        const end = tickAt(x.index2, x.ts2);
-        if (end != null && end > tick) ev[pi].push({ tick, end, dir: x.form === 'cres' ? 1 : -1 });
+        const end = ticksAt(x.index2, x.ts2).find((t) => t > tick); // het einde in dezelfde doorgang
+        if (end != null) ev[pi].push({ tick, end, dir: x.form === 'cres' ? 1 : -1 });
         continue;
       }
       const w = String(x.text).toLowerCase().replace(/[^a-z ]/g, '').trim();
