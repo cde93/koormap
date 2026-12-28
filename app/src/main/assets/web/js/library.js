@@ -30,6 +30,7 @@ const ICON = {
   pdf: '<svg aria-hidden="true" width="24" height="28" viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 1.5h11l7 7V26.5H3z"/><path d="M14 1.5v7h7"/><path d="M7 15h10M7 19h10M7 23h6" stroke-width="1.2"/></svg>',
   more: '<svg aria-hidden="true" width="4" height="18" viewBox="0 0 4 18" fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="2" cy="9" r="2"/><circle cx="2" cy="16" r="2"/></svg>',
   stack: '<svg aria-hidden="true" width="28" height="26" viewBox="0 0 28 26" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="7" y="7" width="18" height="17" rx="2" fill="var(--surface, #fff)"/><path d="M4 20V5.5a2 2 0 0 1 2-2H20" stroke-opacity="0.55"/><path d="M11 12h10M11 16h10M11 20h6" stroke-width="1.2"/></svg>',
+  trash: '<svg aria-hidden="true" width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5h15M6.5 4.5V2.5h5v2M3.5 4.5l1 13h9l1-13M7.2 8v6.5M10.8 8v6.5"/></svg>',
   grip: '<svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="currentColor"><circle cx="4" cy="3" r="2"/><circle cx="12" cy="3" r="2"/><circle cx="4" cy="9" r="2"/><circle cx="12" cy="9" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="12" cy="15" r="2"/></svg>',
 };
 const KINDS = [['', 'Alles'], ['notes', 'Muzieknotatie'], ['pdf', 'PDF']];
@@ -824,13 +825,28 @@ export function mountLibrary(root, { onOpen }) {
       const fill = () => {
         rowsEl.replaceChildren(...order.map((id, i) => {
           const m = byId(id);
-          const move = (d) => { const j = i + d; if (j < 0 || j >= order.length) return; order.splice(j, 0, order.splice(i, 1)[0]); fill(); };
-          return h('div', { class: 'pick-row work-row' },
+          const move = (d) => {
+            const j = i + d;
+            if (j < 0 || j >= order.length) return;
+            order.splice(j, 0, order.splice(i, 1)[0]);
+            fill();
+            const again = rowsEl.querySelector('[data-id="' + id + '"] .lib-grip');
+            if (again) again.focus();
+          };
+          const name = m ? partName(m) : 'Naamloos';
+          const grip = h('button', { class: 'lib-grip', 'aria-label': 'Verslepen om de volgorde te wijzigen (of pijl omhoog/omlaag)', innerHTML: ICON.grip });
+          const rowEl = h('div', { class: 'pick-row work-row', 'data-id': id },
             h('span', { class: 'lib-nr' }, String(i + 1)),
-            h('span', { class: 'pick-text' }, h('strong', {}, m ? partName(m) : 'Naamloos'), h('small', {}, m ? kindWord(m) : '')),
-            h('button', { class: 'btn btn-small', disabled: i === 0, 'aria-label': 'Omhoog', onClick: () => move(-1) }, '↑'),
-            h('button', { class: 'btn btn-small', disabled: i === order.length - 1, 'aria-label': 'Omlaag', onClick: () => move(1) }, '↓'),
-            h('button', { class: 'btn btn-small', 'aria-label': 'Uit het werk halen', onClick: () => { order.splice(i, 1); fill(); } }, 'Eruit'));
+            h('span', { class: 'pick-text' }, h('strong', {}, name), h('small', {}, m ? kindWord(m) : '')),
+            h('button', { class: 'lib-menu-btn work-out', title: 'Uit de bundel halen (het stuk blijft bestaan)', 'aria-label': name + ' uit de bundel halen', innerHTML: ICON.trash, onClick: () => { order.splice(i, 1); fill(); } }),
+            grip);
+          grip.addEventListener('pointerdown', (e) => dragRow(e, rowEl));
+          grip.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault();
+            move(e.key === 'ArrowUp' ? -1 : 1);
+          });
+          return rowEl;
         }));
         if (!order.length) rowsEl.append(h('p', {}, 'Geen delen meer: het werk verdwijnt bij Klaar.'));
         const loose = scores.filter((m) => !wm.has(m.id) && !order.includes(m.id));
@@ -838,6 +854,40 @@ export function mountLibrary(root, { onOpen }) {
           ...loose.sort((a, b) => collator.compare(a.title || '', b.title || '')).map((m) => h('option', { value: m.id }, m.title || 'Naamloos')));
         addSel.disabled = !loose.length;
       };
+      // Slepen aan de greep, zoals in een concert: de rij schuift mee; loslaten legt de volgorde vast.
+      let rowDrag = false;
+      function dragRow(e, rowEl) {
+        if (e.button || rowDrag) return;
+        e.preventDefault();
+        rowDrag = true;
+        rowEl.classList.add('is-dragging');
+        const move = (ev) => {
+          if (ev.pointerId !== e.pointerId) return;
+          const lr = rowsEl.getBoundingClientRect();
+          if (ev.clientY < lr.top + 40) rowsEl.scrollTop -= 14;
+          else if (ev.clientY > lr.bottom - 40) rowsEl.scrollTop += 14;
+          let before = null;
+          for (const r of rowsEl.children) {
+            if (r === rowEl || !r.dataset.id) continue;
+            const b = r.getBoundingClientRect();
+            if (ev.clientY < b.top + b.height / 2) { before = r; break; }
+          }
+          if (before !== rowEl.nextElementSibling) rowsEl.insertBefore(rowEl, before);
+          Array.from(rowsEl.children).forEach((r, k) => { const nr = r.querySelector('.lib-nr'); if (nr) nr.textContent = String(k + 1); });
+        };
+        const end = (ev) => {
+          if (ev.pointerId !== e.pointerId) return;
+          document.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', end);
+          document.removeEventListener('pointercancel', end);
+          rowDrag = false;
+          order = Array.from(rowsEl.children).map((r) => r.dataset.id).filter(Boolean);
+          fill();
+        };
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', end);
+        document.addEventListener('pointercancel', end);
+      }
       addSel.addEventListener('change', () => { if (addSel.value) { order.push(addSel.value); fill(); } });
       fill();
       box.append(h('h2', {}, 'Delen van ' + w0.name), rowsEl, h('div', { class: 'set-group' }, addSel),
@@ -999,6 +1049,7 @@ export function mountLibrary(root, { onOpen }) {
         class: 'btn', 'aria-pressed': String(curSty === v),
         onClick: () => {
           styBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(STY[i][0] === v)));
+          showStyRows(v);
           save({ myPartStyle: v });
         },
       }, t));
@@ -1094,6 +1145,19 @@ export function mountLibrary(root, { onOpen }) {
         dimTimer = setTimeout(() => save({ dimLevel: Math.round(100 - Number(dim.value)) / 100 }), 250);
       });
 
+      // Alleen de regels die bij de gekozen stand horen: dimmen → de dimschuif, markeren →
+      // sterkte en kleur, niet → geen van beide.
+      const dimRow = row(['Andere partijen dimmen ', dimOut], 'Hoe sterk de andere partijen vervagen. 0% is niet dimmen.', dim, { stack: true });
+      const strRow = row(['Sterkte van de markering ', strOut], 'Hoe stevig de kleur achter je partij staat.', [str, sample], { stack: true });
+      const colRow = row('Kleur van de markering', 'Andere kleuren dan die van het markeren van maten, zodat ze uit elkaar te houden zijn.', h('div', { class: 'set-swatches' }, colBtns, own), { stack: true });
+      function showStyRows(v) {
+        dimRow.hidden = v !== 'dim';
+        strRow.hidden = v !== 'mark';
+        colRow.hidden = v !== 'mark';
+      }
+      showStyRows(curSty);
+
+
       // Rubrieken: links (smal scherm: bovenaan) de keuze, rechts de instellingen van die rubriek.
       const backupGroup = buildBackupGroup(s, save);
       const PANES = [
@@ -1124,9 +1188,7 @@ export function mountLibrary(root, { onOpen }) {
             row('Mijn stem', 'In de partituur wordt de partij met deze naam uitgelicht.',
               [voice, h('datalist', { id: 'lib-voices' }, VOICES.map((v) => h('option', { value: v }))), voiceChips], { stack: true }),
             row('Mijn partij laten opvallen', 'Dimmen laat de andere partijen vervagen. Markeren legt een gekleurde baan achter je eigen partij en laat de rest zoals die is. Per stuk uitzetten kan met de knop Mijn partij.', h('div', { class: 'seg' }, styBtns), { stack: true }),
-            row(['Andere partijen dimmen ', dimOut], 'Bij dimmen: hoe sterk de andere partijen vervagen. 0% is niet dimmen.', dim, { stack: true }),
-            row(['Sterkte van de markering ', strOut], 'Bij markeren: hoe stevig de kleur achter je partij staat.', [str, sample], { stack: true }),
-            row('Kleur van de markering', 'Andere kleuren dan die van het markeren van maten, zodat ze uit elkaar te houden zijn.', h('div', { class: 'set-swatches' }, colBtns, own), { stack: true })),
+            dimRow, strRow, colRow),
         ]],
         ['pen', 'Pen en vinger', 'Schrijven, tekens plaatsen en de knop op de pen.', [
           card(null,
