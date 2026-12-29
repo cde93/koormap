@@ -41,6 +41,7 @@ const GROUP_DIST_STAFF = 1.5;    // max. afstand tot de vorige groep, in balkhoo
 const PALM_MS = 500;             // aanrakingen negeren na een pen-haal
 const PEN_HOVER_MS = 300;        // aanrakingen negeren terwijl de pen boven het scherm zweeft
 const PEN_NEAR_MAX_MS = 10000;   // zo lang telt een pen die zich niet meer meldt nog als "boven het scherm"
+const PEN_IDLE_MS = 1500;        // hetzelfde, als niemand het weggaan van de pen meldt (browser)
 const PEN_GONE_MS = 400;         // en zo lang nadat hij weg is
 const CLICK_SUPPRESS_MS = 500;
 const HISTORY_MAX = 100;
@@ -665,10 +666,19 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
   let penIn = false;
   let penInAt = -Infinity;
   let penOutAt = -Infinity;
+  let nativeHover = false; // de Android-app meldt het komen en gaan van de pen
   function penSeen(t) { penIn = true; penInAt = t; }
   function penNear(t) {
     if (cfg.penBlocksPaging === false) return false;
-    return (penIn && t - penInAt < PEN_NEAR_MAX_MS) || t - penOutAt < PEN_GONE_MS;
+    return (penIn && t - penInAt < (nativeHover ? PEN_NEAR_MAX_MS : PEN_IDLE_MS)) || t - penOutAt < PEN_GONE_MS;
+  }
+  function setPenHover(on) {
+    if (destroyed) return;
+    nativeHover = true;
+    if (on) { penSeen(now()); return; }
+    penIn = false;
+    penOutAt = now();
+    endHover(); // de aanwijzer van pen of gum weg
   }
   function onPenOver(e) { if (!destroyed && e.pointerType === 'pen') penSeen(now()); }
   function onPenOut(e) {
@@ -774,18 +784,42 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
 
   // ---------- zweven: de pen boven het scherm toont wat de gum zou wissen ----------
   // Alleen de bovenste (live) laag wordt getekend, hooguit één keer per beeld.
-  let hover = null;        // { x, y } in het partituurvlak
+  let hover = null;        // { x, y, kind: 'gum' | 'pen' | 'marker' } in het partituurvlak
   let hoverOut = 0;
+  let hoverIdle = 0;       // de pen meldt zich niet meer: de aanwijzer weg
   let eraseProbe = null;   // (x, y, r) → vakken van andere lagen (tekens) die gewist zouden worden
 
   function endHover() {
     if (hoverOut) { clearTimeout(hoverOut); hoverOut = 0; }
+    if (hoverIdle) { clearTimeout(hoverIdle); hoverIdle = 0; }
     if (!hover) return;
     hover = null;
     if (!active) clearLive();
   }
 
+  // Aanwijzer van de pen: een stip in de kleur en dikte waarmee geschreven wordt, met een dunne
+  // rand zodat hij ook op de noten te zien is.
+  function drawPenHover() {
+    const { x, y, kind } = hover;
+    const dark = isDark();
+    const r = Math.max(2.5, ((widths[kind] || 0) * sh()) / 2);
+    liveCtx.save();
+    liveCtx.beginPath();
+    liveCtx.arc(x, y, r, 0, Math.PI * 2);
+    liveCtx.globalAlpha = kind === 'marker' ? 0.45 : 0.85;
+    liveCtx.fillStyle = displayColor(colors[kind], dark);
+    liveCtx.fill();
+    liveCtx.globalAlpha = 1;
+    liveCtx.beginPath();
+    liveCtx.arc(x, y, r + 2.5, 0, Math.PI * 2);
+    liveCtx.lineWidth = 1;
+    liveCtx.strokeStyle = dark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.4)';
+    liveCtx.stroke();
+    liveCtx.restore();
+  }
+
   function drawHover() {
+    if (hover.kind !== 'gum') { drawPenHover(); return; }
     const { x, y } = hover;
     const r = eraserRadius();
     const dark = isDark();
@@ -820,10 +854,15 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
     if (hoverOut) { clearTimeout(hoverOut); hoverOut = 0; }
     const pen = e.pointerType === 'pen';
     const erasing = tool === 'eraser' || penButtonDown || (pen && (e.buttons & 34));
-    if (!erasing || (!tool && !penAuto) || !accepts(e)) { if (hover) endHover(); return; }
+    // de pen zelf: alleen de echte pen (de muis heeft al een cursor), als die hier zou schrijven
+    const writing = !erasing && pen && cfg.penCursor !== false && (tool === 'pen' || tool === 'marker' || (!tool && penAuto));
+    if ((!erasing && !writing) || (!tool && !penAuto) || !accepts(e)) { if (hover) endHover(); return; }
     const r = stageRect();
     if (!r) return;
-    hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+    hover = { x: e.clientX - r.left, y: e.clientY - r.top, kind: erasing ? 'gum' : (tool === 'marker' ? 'marker' : 'pen') };
+    // Meldt niemand dat de pen weggaat, dan verdwijnt de aanwijzer als de pen zich niet meer meldt.
+    if (hoverIdle) { clearTimeout(hoverIdle); hoverIdle = 0; }
+    if (!nativeHover) hoverIdle = setTimeout(() => { hoverIdle = 0; endHover(); }, PEN_IDLE_MS);
     scheduleLive();
   }
 
@@ -1033,6 +1072,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
     scheduleLive();
   }
   if (win) win.__koorbladPenButton = setPenButton;
+  if (win) win.__koorbladPenHover = setPenHover;
 
   const ink = {
     /** Pen schrijft ook zonder gekozen gereedschap (uit tijdens markeren, tekens, noot wijzigen). */
@@ -1115,6 +1155,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
       destroyed = true;
       active = null;
       if (win && win.__koorbladPenButton === setPenButton) win.__koorbladPenButton = null;
+      if (win && win.__koorbladPenHover === setPenHover) win.__koorbladPenHover = null;
       if (win) {
         if (liveRaf) win.cancelAnimationFrame(liveRaf);
         if (resizeRaf) win.cancelAnimationFrame(resizeRaf);

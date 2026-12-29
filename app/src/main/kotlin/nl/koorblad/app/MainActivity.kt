@@ -345,8 +345,23 @@ class MainActivity : ComponentActivity(), KoorbladBridge.Host {
         return super.dispatchTouchEvent(ev)
     }
 
+    // De pen komt boven het scherm of gaat weg: de webweergave meldt het weggaan niet, daarom
+    // hier doorgeven (aanwijzer weghalen, de vinger mag weer bladeren).
+    private fun watchHover(ev: MotionEvent) {
+        val a = ev.actionMasked
+        if (a != MotionEvent.ACTION_HOVER_ENTER && a != MotionEvent.ACTION_HOVER_EXIT) return
+        val t = ev.getToolType(0)
+        if (t != MotionEvent.TOOL_TYPE_STYLUS && t != MotionEvent.TOOL_TYPE_ERASER) return
+        if (!jsReady) return
+        val on = a == MotionEvent.ACTION_HOVER_ENTER
+        webView.evaluateJavascript(
+            "if (window.__koorbladPenHover) window.__koorbladPenHover($on);", null
+        )
+    }
+
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         watchPen(ev)
+        watchHover(ev)
         return super.dispatchGenericMotionEvent(ev)
     }
 

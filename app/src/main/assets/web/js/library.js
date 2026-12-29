@@ -1206,6 +1206,7 @@ export function mountLibrary(root, { onOpen }) {
             toggle('Pen schrijft direct', 'Zonder eerst het pengereedschap te kiezen.', 'penWrites'),
             toggle('Schrijven met de vinger', 'Ook met de vinger schrijven en tekens plaatsen. Uit: alleen met de pen, de vinger bladert.', 'fingerDraws'),
             toggle('Markeren en wijzigen met de vinger', 'Ook met de vinger maten markeren, noten wijzigen en tekst wijzigen. Uit: alleen met de pen, de vinger bladert.', 'fingerEdits'),
+            toggle('Pen aanwijzen boven het scherm', 'Een stip in de penkleur laat zien waar de pen is zodra hij vlak boven het scherm zweeft. De gum laat altijd zien wat hij zou wissen.', 'penCursor'),
             toggle('Niet bladeren als de pen boven het scherm is', 'Zolang de pen vlak boven het scherm zweeft, bladert een aanraking van je hand of vinger niet. De pijltjes in de werkbalk blijven werken.', 'penBlocksPaging')),
           card('Knop op de pen',
             penSelect('Enkele klik', 'penClick1', 'gum'),
