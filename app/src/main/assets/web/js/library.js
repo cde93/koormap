@@ -1010,7 +1010,7 @@ export function mountLibrary(root, { onOpen }) {
         { label: true });
 
       // Knop op de pen: per soort klik kiezen wat hij doet.
-      const PEN_ACTIONS = [['gum', 'Gum aan/uit'], ['tekens', 'Tekens plaatsen'], ['markeren', 'Maten markeren'],
+      const PEN_ACTIONS = [['gum', 'Gum aan/uit'], ['pen', 'Pen: kleur en dikte kiezen'], ['tekens', 'Tekens plaatsen'], ['markeren', 'Maten markeren'],
         ['ongedaan', 'Ongedaan maken'], ['werkbalk', 'Werkbalk tonen/verbergen'], ['niets', 'Niets']];
       const penSelect = (text, key, def) => {
         const sel = h('select', { class: 'set-select', onChange: (e) => save({ [key]: e.target.value }) },

@@ -604,7 +604,7 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
 
   // Knop op de pen (de Android-app meldt een klik): wisselen tussen gum en wat je daarvoor had.
   // Wat enkele klik, dubbelklik en lang indrukken doen staat in de instellingen (penClick1/2/Long).
-  const PEN_ACTIONS = ['gum', 'tekens', 'ongedaan', 'markeren', 'werkbalk', 'niets'];
+  const PEN_ACTIONS = ['gum', 'pen', 'tekens', 'ongedaan', 'markeren', 'werkbalk', 'niets'];
   let beforeErase = null;
   let hintEl = null;
   let hintTimer = 0;
@@ -628,6 +628,18 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
     if (act === 'niets') return;
     if (act === 'werkbalk') {
       setToolbar(el.classList.contains('toolbar-hidden'));
+      return;
+    }
+    if (act === 'pen') {
+      // Het pengereedschap naar voren: kleur en dikte kiezen. Nog een keer: weer weg.
+      if (ink.tool === 'pen') { ink.setTool(null); return; }
+      if (symbols && symbols.active) setSymbolMode(false);
+      if (highlight && highlight.markMode) setMarkMode(false);
+      if (noteEdit && noteEdit.active) setNoteMode(false);
+      if (lyricEdit && lyricEdit.active) setLyricMode(false);
+      if (el.classList.contains('toolbar-hidden')) setToolbar(true);
+      beforeErase = null;
+      ink.setTool('pen');
       return;
     }
     if (act === 'tekens') {

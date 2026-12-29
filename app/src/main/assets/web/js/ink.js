@@ -1228,24 +1228,18 @@ export function mountInkToolbar(el, ink, opts) {
     return { t, b };
   });
 
-  // Kleur en dikte van de pen kiezen zonder eerst het pengereedschap te kiezen (de pen schrijft
-  // meestal direct): een knop met de huidige penkleur die het keuzepaneel opent.
-  let optsForced = false;
-  let colorBtn = null;
-  if (compact && optionsEl) {
-    colorBtn = makeButton('ink-tool ink-swatch ink-colorbtn', 'Kleur en dikte van de pen', '');
-    const dot = document.createElement('span');
-    dot.className = 'ink-dot';
-    colorBtn.appendChild(dot);
-    colorBtn.setAttribute('aria-expanded', 'false');
-    colorBtn.addEventListener('click', () => {
-      const kind = ink.tool === 'pen' || ink.tool === 'marker' ? ink.tool : null;
-      if (kind) { optsDismissed = !optionsEl.hidden; optsForced = false; }
-      else { optsForced = optionsEl.hidden; optsDismissed = false; }
-      render();
-    });
-    toolGroup.appendChild(colorBtn);
+  // Een bolletje in de huidige penkleur op de knop van de pen: zo zie je waarmee je schrijft
+  // (de pen schrijft meestal direct, zonder dat het gereedschap gekozen is).
+  const penBtn = (toolButtons.find((x) => x.t === 'pen') || {}).b || null;
+  let penDot = null;
+  if (penBtn) {
+    penDot = document.createElement('span');
+    penDot.className = 'ink-pendot';
+    penDot.setAttribute('aria-hidden', 'true');
+    penBtn.classList.add('ink-has-dot');
+    penBtn.appendChild(penDot);
   }
+  let lastTool; // om te zien dat het gereedschap wisselde
 
   // Kleuren
   const colorGroup = document.createElement('div');
@@ -1332,16 +1326,16 @@ export function mountInkToolbar(el, ink, opts) {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('is-active', on);
     }
-    if (s.tool) optsForced = false; // een gekozen gereedschap bepaalt zelf wat er te kiezen valt
-    const kind = s.tool === 'pen' || s.tool === 'marker' ? s.tool : (optsForced ? 'pen' : null);
-    if (colorBtn) {
-      // de knop toont de kleur waarmee nu geschreven wordt (de markeerstift als die gekozen is)
-      const ck = s.tool === 'marker' ? 'marker' : 'pen';
-      const cc = (s.colors && s.colors[ck]) || s.color;
-      colorBtn.dataset.color = String(cc).toLowerCase();
-      colorBtn.classList.toggle('ink-swatch-marker', ck === 'marker');
-      colorBtn.firstChild.style.background = cc;
-      colorBtn.disabled = s.tool === 'eraser';
+    // Gereedschap gewisseld (ook van buitenaf, bijv. de knop op de pen): opties weer tonen.
+    if ((s.tool || null) !== lastTool) {
+      if (lastTool !== undefined) optsDismissed = false;
+      lastTool = s.tool || null;
+    }
+    const kind = s.tool === 'pen' || s.tool === 'marker' ? s.tool : null;
+    if (penDot) {
+      const pc = String((s.colors && s.colors.pen) || PEN_COLORS[0][0]).toLowerCase();
+      penBtn.dataset.color = pc;
+      penDot.style.background = pc;
     }
     if (kind !== shownKind) buildOptions(kind);
     const showOpts = !!kind;
@@ -1349,7 +1343,6 @@ export function mountInkToolbar(el, ink, opts) {
     widthGroup.classList.toggle('ink-hidden', !showOpts);
     sep1.classList.toggle('ink-hidden', !showOpts);
     if (optionsEl) optionsEl.hidden = !showOpts || optsDismissed;
-    if (colorBtn) colorBtn.setAttribute('aria-expanded', optionsEl.hidden ? 'false' : 'true');
     if (kind) {
       const color = (s.colors && s.colors[kind]) || s.color;
       const width = (s.widths && s.widths[kind]) || s.width;
@@ -1380,14 +1373,12 @@ export function mountInkToolbar(el, ink, opts) {
     const tgt = e.target;
     if (tgt && tgt.closest && (optionsEl.contains(tgt) || el.contains(tgt))) return;
     optsDismissed = true;
-    optsForced = false;
-    render();
+    optionsEl.hidden = true;
   }
   function onInkStart() {
     if (!optionsEl || optionsEl.hidden) return;
     optsDismissed = true;
-    optsForced = false;
-    render();
+    optionsEl.hidden = true;
   }
   if (optionsEl) {
     window.addEventListener('pointerdown', onDocDown, true);

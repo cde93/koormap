@@ -129,3 +129,15 @@
 .theme-donker .ink-width .ink-dot {
   box-shadow: none;
 }
+
+/* Bolletje in de huidige penkleur op de knop van de pen */
+.ink-has-dot { position: relative; }
+.ink-pendot {
+  position: absolute; right: 7px; bottom: 7px; width: 10px; height: 10px; border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--sv-bar, #fff), 0 0 0 2.5px rgba(128, 128, 128, 0.45);
+  pointer-events: none;
+}
+.theme-donker .ink-has-dot[data-color="#212121"] .ink-pendot { background: #ececec !important; }
+.theme-donker .ink-has-dot[data-color="#c62828"] .ink-pendot { background: #ff7070 !important; }
+.theme-donker .ink-has-dot[data-color="#1565c0"] .ink-pendot { background: #6cb6ff !important; }
+.theme-donker .ink-has-dot[data-color="#2e7d32"] .ink-pendot { background: #7ed67e !important; }
