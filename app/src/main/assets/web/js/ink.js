@@ -40,7 +40,7 @@ const GROUP_TIME_MS = 1200;      // max. pauze tussen halen van één groep
 const GROUP_DIST_STAFF = 1.5;    // max. afstand tot de vorige groep, in balkhoogtes
 const PALM_MS = 500;             // aanrakingen negeren na een pen-haal
 const PEN_HOVER_MS = 300;        // aanrakingen negeren terwijl de pen boven het scherm zweeft
-const PEN_NEAR_MAX_MS = 10000;   // zo lang telt een pen die zich niet meer meldt nog als "boven het scherm"
+const PEN_NEAR_MAX_MS = 4000;    // zo lang telt een pen die zich niet meer meldt nog als "boven het scherm"
 const PEN_IDLE_MS = 1500;        // hetzelfde, als niemand het weggaan van de pen meldt (browser)
 const PEN_GONE_MS = 400;         // en zo lang nadat hij weg is
 const CLICK_SUPPRESS_MS = 500;
@@ -667,7 +667,10 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
   let penInAt = -Infinity;
   let penOutAt = -Infinity;
   let nativeHover = false; // de Android-app meldt het komen en gaan van de pen
-  function penSeen(t) { penIn = true; penInAt = t; }
+  let penOutNative = false; // …en zegt dat de pen nu weg is
+  // Na "pen weg" komen er soms nog bewegingen van de pen na: die tellen niet meer.
+  const penAway = () => nativeHover && penOutNative;
+  function penSeen(t) { if (penAway()) return; penIn = true; penInAt = t; }
   function penNear(t) {
     if (cfg.penBlocksPaging === false) return false;
     return (penIn && t - penInAt < (nativeHover ? PEN_NEAR_MAX_MS : PEN_IDLE_MS)) || t - penOutAt < PEN_GONE_MS;
@@ -675,6 +678,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
   function setPenHover(on) {
     if (destroyed) return;
     nativeHover = true;
+    penOutNative = !on;
     if (on) { penSeen(now()); return; }
     penIn = false;
     penOutAt = now();
@@ -742,7 +746,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
   function onPointerDown(e) {
     if (destroyed) return;
     const t = now();
-    if (e.pointerType === 'pen') { penSeenAt = t; penSeen(t); }
+    if (e.pointerType === 'pen') { penOutNative = false; penSeenAt = t; penSeen(t); }
     // Zonder gekozen gereedschap schrijft de pen toch (penAuto); vingers bladeren dan gewoon.
     const auto = !tool && penAuto;
     if (!tool && !auto) return;
@@ -856,13 +860,14 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
     const erasing = tool === 'eraser' || penButtonDown || (pen && (e.buttons & 34));
     // de pen zelf: alleen de echte pen (de muis heeft al een cursor), als die hier zou schrijven
     const writing = !erasing && pen && cfg.penCursor !== false && (tool === 'pen' || tool === 'marker' || (!tool && penAuto));
-    if ((!erasing && !writing) || (!tool && !penAuto) || !accepts(e)) { if (hover) endHover(); return; }
+    if ((!erasing && !writing) || (!tool && !penAuto) || !accepts(e) || (pen && penAway())) { if (hover) endHover(); return; }
     const r = stageRect();
     if (!r) return;
     hover = { x: e.clientX - r.left, y: e.clientY - r.top, kind: erasing ? 'gum' : (tool === 'marker' ? 'marker' : 'pen') };
     // Meldt niemand dat de pen weggaat, dan verdwijnt de aanwijzer als de pen zich niet meer meldt.
     if (hoverIdle) { clearTimeout(hoverIdle); hoverIdle = 0; }
-    if (!nativeHover) hoverIdle = setTimeout(() => { hoverIdle = 0; endHover(); }, PEN_IDLE_MS);
+    // (ook met de melding van de Android-app als vangnet, dan wat langer)
+    hoverIdle = setTimeout(() => { hoverIdle = 0; endHover(); }, nativeHover ? PEN_NEAR_MAX_MS : PEN_IDLE_MS);
     scheduleLive();
   }
 
@@ -874,7 +879,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
 
   function onPointerMove(e) {
     if (destroyed) return;
-    if (e.pointerType === 'pen') { penSeenAt = now(); penSeen(penSeenAt); }
+    if (e.pointerType === 'pen' && !penAway()) { penSeenAt = now(); penSeen(penSeenAt); }
     if (rejected.has(e.pointerId)) { swallow(e); return; }
     if (!active && (e.pointerType === 'pen' ? !(e.pressure > 0) : (e.pointerType === 'mouse' && e.buttons === 0))) { onHover(e); return; }
     const a = active;

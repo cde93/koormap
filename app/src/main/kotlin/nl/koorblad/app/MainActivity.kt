@@ -354,6 +354,7 @@ class MainActivity : ComponentActivity(), KoorbladBridge.Host {
         if (t != MotionEvent.TOOL_TYPE_STYLUS && t != MotionEvent.TOOL_TYPE_ERASER) return
         if (!jsReady) return
         val on = a == MotionEvent.ACTION_HOVER_ENTER
+        Log.i(TAG, "pen boven scherm=$on")
         webView.evaluateJavascript(
             "if (window.__koorbladPenHover) window.__koorbladPenHover($on);", null
         )
