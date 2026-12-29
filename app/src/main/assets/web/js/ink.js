@@ -40,6 +40,8 @@ const GROUP_TIME_MS = 1200;      // max. pauze tussen halen van één groep
 const GROUP_DIST_STAFF = 1.5;    // max. afstand tot de vorige groep, in balkhoogtes
 const PALM_MS = 500;             // aanrakingen negeren na een pen-haal
 const PEN_HOVER_MS = 300;        // aanrakingen negeren terwijl de pen boven het scherm zweeft
+const PEN_NEAR_MAX_MS = 10000;   // zo lang telt een pen die zich niet meer meldt nog als "boven het scherm"
+const PEN_GONE_MS = 400;         // en zo lang nadat hij weg is
 const CLICK_SUPPRESS_MS = 500;
 const HISTORY_MAX = 100;
 const MIN_POINT_DIST = 0.6;      // px; dichter opeenvolgende punten overslaan
@@ -657,8 +659,27 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
     a.points.push([x, y, p]);
   }
 
+  // De pen zweeft boven het scherm: tussen het binnenkomen (pointerover) en het weggaan
+  // (pointerout). Een stilgehouden pen meldt zich niet, dus alleen op de laatste beweging letten
+  // is niet genoeg. Uit te zetten met de instelling penBlocksPaging.
+  let penIn = false;
+  let penInAt = -Infinity;
+  let penOutAt = -Infinity;
+  function penSeen(t) { penIn = true; penInAt = t; }
+  function penNear(t) {
+    if (cfg.penBlocksPaging === false) return false;
+    return (penIn && t - penInAt < PEN_NEAR_MAX_MS) || t - penOutAt < PEN_GONE_MS;
+  }
+  function onPenOver(e) { if (!destroyed && e.pointerType === 'pen') penSeen(now()); }
+  function onPenOut(e) {
+    if (destroyed || e.pointerType !== 'pen') return;
+    // van het ene element naar het andere volgt meteen weer een pointerover
+    penIn = false;
+    penOutAt = now();
+  }
+
   function palmActive(t) {
-    return (active && active.type !== 'touch') || t < palmUntil || t - penSeenAt < PEN_HOVER_MS;
+    return (active && active.type !== 'touch') || t < palmUntil || t - penSeenAt < PEN_HOVER_MS || penNear(t);
   }
 
   function beginStroke(e, effTool) {
@@ -711,7 +732,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
   function onPointerDown(e) {
     if (destroyed) return;
     const t = now();
-    if (e.pointerType === 'pen') penSeenAt = t;
+    if (e.pointerType === 'pen') { penSeenAt = t; penSeen(t); }
     // Zonder gekozen gereedschap schrijft de pen toch (penAuto); vingers bladeren dan gewoon.
     const auto = !tool && penAuto;
     if (!tool && !auto) return;
@@ -814,7 +835,7 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
 
   function onPointerMove(e) {
     if (destroyed) return;
-    if (e.pointerType === 'pen') penSeenAt = now();
+    if (e.pointerType === 'pen') { penSeenAt = now(); penSeen(penSeenAt); }
     if (rejected.has(e.pointerId)) { swallow(e); return; }
     if (!active && (e.pointerType === 'pen' ? !(e.pressure > 0) : (e.pointerType === 'mouse' && e.buttons === 0))) { onHover(e); return; }
     const a = active;
@@ -946,6 +967,8 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
     win.addEventListener('pointerup', onPointerUp, true);
     win.addEventListener('pointercancel', onPointerCancel, true);
     win.addEventListener('pointerout', onPointerOut, true);
+    win.addEventListener('pointerover', onPenOver, true);
+    win.addEventListener('pointerout', onPenOut, true);
     win.addEventListener('touchstart', onTouch, passiveFalse);
     win.addEventListener('touchmove', onTouch, passiveFalse);
     win.addEventListener('touchend', onTouch, passiveFalse);
@@ -1044,6 +1067,8 @@ export function createInk({ stage, engine, annotations, settings, onChange } = {
     undo,
     redo,
     get tool() { return tool; },
+    /** Zweeft de pen boven het scherm (of schrijft hij)? Dan niet bladeren met de vinger. */
+    get penNear() { return penNear(now()); },
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
     getState,
@@ -1203,6 +1228,25 @@ export function mountInkToolbar(el, ink, opts) {
     return { t, b };
   });
 
+  // Kleur en dikte van de pen kiezen zonder eerst het pengereedschap te kiezen (de pen schrijft
+  // meestal direct): een knop met de huidige penkleur die het keuzepaneel opent.
+  let optsForced = false;
+  let colorBtn = null;
+  if (compact && optionsEl) {
+    colorBtn = makeButton('ink-tool ink-swatch ink-colorbtn', 'Kleur en dikte van de pen', '');
+    const dot = document.createElement('span');
+    dot.className = 'ink-dot';
+    colorBtn.appendChild(dot);
+    colorBtn.setAttribute('aria-expanded', 'false');
+    colorBtn.addEventListener('click', () => {
+      const kind = ink.tool === 'pen' || ink.tool === 'marker' ? ink.tool : null;
+      if (kind) { optsDismissed = !optionsEl.hidden; optsForced = false; }
+      else { optsForced = optionsEl.hidden; optsDismissed = false; }
+      render();
+    });
+    toolGroup.appendChild(colorBtn);
+  }
+
   // Kleuren
   const colorGroup = document.createElement('div');
   colorGroup.className = 'ink-group ink-colors';
@@ -1288,13 +1332,24 @@ export function mountInkToolbar(el, ink, opts) {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.classList.toggle('is-active', on);
     }
-    const kind = s.tool === 'pen' || s.tool === 'marker' ? s.tool : null;
+    if (s.tool) optsForced = false; // een gekozen gereedschap bepaalt zelf wat er te kiezen valt
+    const kind = s.tool === 'pen' || s.tool === 'marker' ? s.tool : (optsForced ? 'pen' : null);
+    if (colorBtn) {
+      // de knop toont de kleur waarmee nu geschreven wordt (de markeerstift als die gekozen is)
+      const ck = s.tool === 'marker' ? 'marker' : 'pen';
+      const cc = (s.colors && s.colors[ck]) || s.color;
+      colorBtn.dataset.color = String(cc).toLowerCase();
+      colorBtn.classList.toggle('ink-swatch-marker', ck === 'marker');
+      colorBtn.firstChild.style.background = cc;
+      colorBtn.disabled = s.tool === 'eraser';
+    }
     if (kind !== shownKind) buildOptions(kind);
     const showOpts = !!kind;
     colorGroup.classList.toggle('ink-hidden', !showOpts);
     widthGroup.classList.toggle('ink-hidden', !showOpts);
     sep1.classList.toggle('ink-hidden', !showOpts);
     if (optionsEl) optionsEl.hidden = !showOpts || optsDismissed;
+    if (colorBtn) colorBtn.setAttribute('aria-expanded', optionsEl.hidden ? 'false' : 'true');
     if (kind) {
       const color = (s.colors && s.colors[kind]) || s.color;
       const width = (s.widths && s.widths[kind]) || s.width;
@@ -1325,12 +1380,14 @@ export function mountInkToolbar(el, ink, opts) {
     const tgt = e.target;
     if (tgt && tgt.closest && (optionsEl.contains(tgt) || el.contains(tgt))) return;
     optsDismissed = true;
-    optionsEl.hidden = true;
+    optsForced = false;
+    render();
   }
   function onInkStart() {
     if (!optionsEl || optionsEl.hidden) return;
     optsDismissed = true;
-    optionsEl.hidden = true;
+    optsForced = false;
+    render();
   }
   if (optionsEl) {
     window.addEventListener('pointerdown', onDocDown, true);

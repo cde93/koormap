@@ -1996,6 +1996,11 @@ export function mountScoreView(root, { scoreId, concertId, startAt, onBack, onSw
       gesture = null;
       return;
     }
+    // De pen zweeft boven het scherm: een aanraking is dan de hand, niet bladeren.
+    if (e.pointerType === 'touch' && ink && ink.penNear) {
+      gesture = null;
+      return;
+    }
     gesture = {
       kind: 'nav',
       id: e.pointerId,
